@@ -32,7 +32,7 @@ from selenium.common.exceptions import StaleElementReferenceException
 from burnBot_human import hsleep, hclick
 from burnBot_client_log import client_log_line
 from burnBot_run_log import debug_line
-from burnBot_utils import process_exception
+from burnBot_utils import process_exception, internet_outage_epoch
 from burnBot_followSuggested import _find_home_follow_candidates
 import burnBot_followGroup as _fg
 from burnBot_followGroup import _saturation_warning, _saturation_pct, _ZERO_YIELD_SATURATION
@@ -422,9 +422,12 @@ def do_follow_engagers(driver, account, target_count, apiClient, account_id, mod
             seed_known = 0
             seed_filtered = 0
             seed_dialogs = 0
-            for post_url in post_links:
+            post_queue = list(post_links)
+            post_retried = set()
+            for post_url in post_queue:
                 if status_store.is_bot_paused() or followed_count >= target_count:
                     break
+                _epoch_before = internet_outage_epoch()
                 try:
                     driver.get(post_url)
                     _wait_ready(driver)
@@ -448,7 +451,16 @@ def do_follow_engagers(driver, account, target_count, apiClient, account_id, mod
                     if limit.is_action_blocked("follow")[0]:
                         break
                 except Exception as e:
-                    module_errors_log += process_exception(True, f"post {post_url} failed: {e}", True, False)
+                    _err = process_exception(True, f"post {post_url} failed: {e}", True, False)
+                    if post_url not in post_retried and internet_outage_epoch() != _epoch_before:
+                        # An offline hold ended during this post (a Selenium read timeout
+                        # right after the outage, seen 2026-11-28): retry the post once
+                        # and do not count the first failure as a session error.
+                        post_retried.add(post_url)
+                        post_queue.insert(post_queue.index(post_url) + 1, post_url)
+                        _p(client_log_line(account, _scope, f"{_lbl}Offline hold ended during post - retrying once: {post_url}"))
+                        continue
+                    module_errors_log += _err
                     continue
 
             if limit.is_action_blocked("follow")[0]:

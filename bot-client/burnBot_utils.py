@@ -23,6 +23,7 @@ _internet_restored_event.set()
 _internet_hold_owner = None
 _internet_hold_active = False
 _internet_recovery_notice = False
+_internet_outage_epoch = 0  # +1 each time an offline hold ends with the connection restored
 _shutdown_flag = None  # set by burnBot.py via register_shutdown_flag()
 
 
@@ -53,6 +54,17 @@ def is_internet_hold_active():
         return _internet_hold_active
 
 
+def internet_outage_epoch():
+    """Count of offline holds that ended in a restored connection.
+
+    Read it before a slow call. If it is higher after the call failed, an outage
+    happened during the call, so the failure (for example a 120 s Selenium read
+    timeout) is the outage and not a fault of the page: retry the call once.
+    """
+    with _internet_state_lock:
+        return _internet_outage_epoch
+
+
 def consume_connectivity_recovery_notice():
     global _internet_recovery_notice
     with _internet_state_lock:
@@ -62,7 +74,7 @@ def consume_connectivity_recovery_notice():
 
 
 def wait_for_internet_restore(host="8.8.8.8", port=53, timeout=8):
-    global _internet_hold_owner, _internet_hold_active, _internet_recovery_notice
+    global _internet_hold_owner, _internet_hold_active, _internet_recovery_notice, _internet_outage_epoch
 
     current_thread = threading.get_ident()
     current_owner = current_thread
@@ -102,6 +114,7 @@ def wait_for_internet_restore(host="8.8.8.8", port=53, timeout=8):
                 _internet_hold_active = False
                 _internet_hold_owner = None
                 _internet_recovery_notice = True
+                _internet_outage_epoch += 1
                 _internet_restored_event.set()
             builtins.print(client_log_line(None, "internet", "Connection restored - resuming bot operation."))
             return True
