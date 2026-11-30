@@ -360,10 +360,11 @@ def do_follow_group(driver, account, target_count, apiClient, account_id, group_
         _warn_lbl = action_label or f"follow[{action_type}]"
 
         # Target pool: the manual account-group list, or the self-managing seed pool
-        seed_pool, account_rate, all_seeds, group_handles = load_seed_pool(
+        seed_pool, _base_rate, all_seeds, group_handles = load_seed_pool(
             apiClient, account_id, target_accounts, group_mode,
             log=lambda m: _p(client_log_line(account, _scope, f"{_lbl}Warning: {m}")),
             action=action_type,
+            note=lambda m: _p(client_log_line(account, _scope, f"{_lbl}{m}")),
         )
         if group_mode == "pool":
             maybe_discover_seeds(driver, apiClient, account_id, account, seed_pool, all_seeds, group_handles, _scope, _lbl, _p)
@@ -635,7 +636,7 @@ def do_follow_group(driver, account, target_count, apiClient, account_id, group_
         # Try targets in weighted order until the count is met or tries run out
         # ------------------------------------------------------------------
         tried = 0
-        book = SeedBook(apiClient, account_rate, account, _scope, _lbl, _p, action_type)
+        book = SeedBook(apiClient, account, _scope, _lbl, _p, action_type)
         for seed in order_seeds(seed_pool):
             if status_store.is_bot_paused() or followed_count >= target_count or tried >= _MAX_TARGET_TRIES:
                 break

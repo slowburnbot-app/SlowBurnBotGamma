@@ -7,7 +7,7 @@ gives each seed its all-time follow-back numbers.
 """
 import uuid
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +34,13 @@ def _source_action(source: str | None) -> str | None:
 
 
 # A pool average needs this many completed targets before it replaces the account-wide rate.
-MIN_POOL_RATE_SAMPLE = 30
+# The bot (bot-client/burnBot_seeds.py) uses the same number for the average of the rest of the pool.
+MIN_POOL_RATE_SAMPLE = 100
+
+# by_action (the numbers the bot judges a seed by) counts only targets followed in this many days.
+# An old bad stretch ages out, so a seed that improved is judged on its new numbers. The all-time
+# numbers stay in total / complete / followed_back for the dashboard.
+FOLLOW_WINDOW_DAYS = 120
 
 
 def pool_action_rates(stats: dict[str, dict], handles: set[str]) -> dict[str, float]:
@@ -50,15 +56,21 @@ def pool_action_rates(stats: dict[str, dict], handles: set[str]) -> dict[str, fl
     return {a: round(back[a] / c, 3) for a, c in complete.items() if c >= MIN_POOL_RATE_SAMPLE}
 
 
-async def seed_stats_by_handle(session: AsyncSession, account_id: uuid.UUID) -> tuple[dict[str, dict], float | None]:
+async def seed_stats_by_handle(session: AsyncSession, account_id: uuid.UUID,
+                               window_days: int = FOLLOW_WINDOW_DAYS) -> tuple[dict[str, dict], float | None]:
     """{handle: {total, complete, followed_back, by_action}} plus the account-wide rate.
-    by_action: {"likers": {"complete": n, "followed_back": n}, ...} (the source label)."""
+    total / complete / followed_back are all-time. by_action counts only targets with a follow_date in
+    the last `window_days` days: {"likers": {"complete": n, "followed_back": n}, ...} (the source label)."""
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=window_days)
+    in_window = FollowTarget.follow_date >= cutoff
     result = await session.execute(
         select(
             FollowTarget.source,
             func.count().label("total"),
             func.count().filter(FollowTarget.follow_back.isnot(None)).label("complete"),
             func.count().filter(FollowTarget.follow_back == True).label("followed_back"),  # noqa: E712
+            func.count().filter(FollowTarget.follow_back.isnot(None), in_window).label("complete_w"),
+            func.count().filter(FollowTarget.follow_back == True, in_window).label("followed_back_w"),  # noqa: E712
         )
         .where(FollowTarget.account_id == account_id)
         .group_by(FollowTarget.source)
@@ -79,8 +91,8 @@ async def seed_stats_by_handle(session: AsyncSession, account_id: uuid.UUID) -> 
         action = _source_action(row.source)
         if action:
             a = s["by_action"].setdefault(action, {"complete": 0, "followed_back": 0})
-            a["complete"] += row.complete
-            a["followed_back"] += row.followed_back
+            a["complete"] += row.complete_w
+            a["followed_back"] += row.followed_back_w
     account_rate = round(all_fb / all_complete, 2) if all_complete else None
     return stats, account_rate
 

@@ -1,12 +1,15 @@
 """Backend rules for follow seeds: source-label stats and cool-down reactivation.
 Run from the repo root:  .venv/bin/python -m unittest discover -s tests -v"""
+import asyncio
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from app.models.follow_seed import FollowSeed
+from app.services import follow_seeds
 from app.services.follow_seeds import (_source_action, _source_prefix, pool_action_rates, reactivate_if_cooled,
-                                       remove_seed, reset_seed_state)
+                                       remove_seed, reset_seed_state, seed_stats_by_handle)
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
 
@@ -44,7 +47,7 @@ class SourceAction(unittest.TestCase):
 
 class PoolActionRates(unittest.TestCase):
     STATS = {
-        "a": {"by_action": {"likers": {"complete": 60, "followed_back": 12}, "followers": {"complete": 40, "followed_back": 20}}},
+        "a": {"by_action": {"likers": {"complete": 60, "followed_back": 12}, "followers": {"complete": 140, "followed_back": 70}}},
         "b": {"by_action": {"likers": {"complete": 40, "followed_back": 8}}},
         "other": {"by_action": {"likers": {"complete": 1000, "followed_back": 900}}},
     }
@@ -55,11 +58,60 @@ class PoolActionRates(unittest.TestCase):
         self.assertEqual(rates["followers"], 0.5)
 
     def test_an_action_with_too_little_data_is_left_out(self):
-        rates = pool_action_rates({"a": {"by_action": {"similar": {"complete": 29, "followed_back": 10}}}}, {"a"})
+        n = follow_seeds.MIN_POOL_RATE_SAMPLE
+        self.assertEqual(n, 100)
+        rates = pool_action_rates({"a": {"by_action": {"similar": {"complete": n - 1, "followed_back": 10}}}}, {"a"})
         self.assertNotIn("similar", rates)
+        rates = pool_action_rates({"a": {"by_action": {"similar": {"complete": n, "followed_back": 10}}}}, {"a"})
+        self.assertEqual(rates["similar"], 0.1)
 
     def test_seed_without_history(self):
         self.assertEqual(pool_action_rates({}, {"a"}), {})
+
+
+class WindowedStats(unittest.TestCase):
+    """seed_stats_by_handle: by_action counts the window, the top-level numbers stay all-time."""
+
+    class FakeSession:
+        def __init__(self, rows):
+            self.rows, self.statements = rows, []
+
+        async def execute(self, stmt):
+            self.statements.append(stmt)
+            return SimpleNamespace(all=lambda: self.rows)
+
+    def row(self, source, total, complete, fb, complete_w, fb_w):
+        return SimpleNamespace(source=source, total=total, complete=complete, followed_back=fb,
+                               complete_w=complete_w, followed_back_w=fb_w)
+
+    def test_by_action_uses_the_window_and_the_rest_stays_all_time(self):
+        session = self.FakeSession([
+            self.row("Nike[likers]", 300, 250, 50, 100, 30),
+            self.row("Nike[followers]", 40, 40, 20, 0, 0),
+        ])
+        stats, account_rate = asyncio.run(seed_stats_by_handle(session, uuid.uuid4()))
+        nike = stats["nike"]
+        self.assertEqual((nike["total"], nike["complete"], nike["followed_back"]), (340, 290, 70))
+        self.assertEqual(nike["by_action"]["likers"], {"complete": 100, "followed_back": 30})
+        self.assertEqual(nike["by_action"]["followers"], {"complete": 0, "followed_back": 0})
+        self.assertEqual(account_rate, round(70 / 290, 2))   # the account-wide rate is all-time
+
+    def test_the_window_is_120_days_by_default(self):
+        self.assertEqual(follow_seeds.FOLLOW_WINDOW_DAYS, 120)
+        session = self.FakeSession([])
+        asyncio.run(seed_stats_by_handle(session, uuid.uuid4()))
+        sql = str(session.statements[0].compile(compile_kwargs={"literal_binds": False}))
+        self.assertEqual(sql.count("follow_targets.follow_date >="), 2)   # complete_w and followed_back_w
+
+    def test_the_cutoff_date_moves_with_window_days(self):
+        def cutoff(days):
+            session = self.FakeSession([])
+            asyncio.run(seed_stats_by_handle(session, uuid.uuid4(), window_days=days))
+            params = session.statements[0].compile().params
+            return [v for v in params.values() if hasattr(v, "year") and not hasattr(v, "hour")]
+        today = datetime.now(timezone.utc).date()
+        self.assertIn(today - timedelta(days=120), cutoff(120))
+        self.assertIn(today - timedelta(days=30), cutoff(30))
 
 
 class CooldownReactivation(unittest.TestCase):

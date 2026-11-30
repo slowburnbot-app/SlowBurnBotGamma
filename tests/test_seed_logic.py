@@ -29,21 +29,21 @@ class FakeApi:
         return {}
 
 
-def book(api, action="likers", rate=0.3):
+def book(api, action="likers"):
     lines = []
-    return SeedBook(api, rate, "acct", "scope", "lbl-", lines.append, action), lines
+    return SeedBook(api, "acct", "scope", "lbl-", lines.append, action), lines
 
 
 class DecideSeedUse(unittest.TestCase):
     def test_first_saturated_use_only_records(self):
-        fields, reason, cooldown = decide_seed_use(seed(), 90, 0.3, action="likers", now=NOW)
+        fields, reason, cooldown = decide_seed_use(seed(), 90, action="likers", now=NOW)
         self.assertIsNone(reason)
         self.assertEqual(fields["last_saturation"], 90)
         self.assertEqual(fields["last_action"], "likers")
 
     def test_two_saturated_uses_of_the_same_action_start_a_cooldown(self):
         s = seed(last_saturation=85, last_action="likers")
-        fields, reason, cooldown = decide_seed_use(s, 90, 0.3, action="likers", now=NOW)
+        fields, reason, cooldown = decide_seed_use(s, 90, action="likers", now=NOW)
         self.assertTrue(reason.startswith("saturated 85% then 90%"))
         self.assertTrue(cooldown)
         self.assertFalse(fields["active"])
@@ -51,7 +51,7 @@ class DecideSeedUse(unittest.TestCase):
 
     def test_two_dry_uses_retire_with_the_real_reason_not_saturated(self):
         s = seed(last_saturation=100, last_action="likers")
-        _f, reason, cooldown = decide_seed_use(s, 100, 0.3, action="likers",
+        _f, reason, cooldown = decide_seed_use(s, 100, action="likers",
                                                dry_label="no likes link (like counts hidden?)", now=NOW)
         self.assertTrue(cooldown)
         self.assertIn("no likes link", reason)
@@ -60,62 +60,72 @@ class DecideSeedUse(unittest.TestCase):
     def test_saturation_of_another_action_does_not_count(self):
         # a "similar" use that found no panel (100%) must not retire a good likers seed
         s = seed(last_saturation=100, last_action="similar")
-        _fields, reason, _cd = decide_seed_use(s, 90, 0.3, action="likers", now=NOW)
+        _fields, reason, _cd = decide_seed_use(s, 90, action="likers", now=NOW)
         self.assertIsNone(reason)
 
     def test_legacy_seed_without_last_action_needs_one_more_use(self):
         s = seed(last_saturation=100, last_action=None)
-        _fields, reason, _cd = decide_seed_use(s, 90, 0.3, action="likers", now=NOW)
+        _fields, reason, _cd = decide_seed_use(s, 90, action="likers", now=NOW)
         self.assertIsNone(reason)
 
     def test_one_low_use_between_two_high_ones_resets_the_streak(self):
         s = seed(last_saturation=30, last_action="likers")
-        _fields, reason, _cd = decide_seed_use(s, 90, 0.3, action="likers", now=NOW)
+        _fields, reason, _cd = decide_seed_use(s, 90, action="likers", now=NOW)
         self.assertIsNone(reason)
 
     def test_certain_reason_is_permanent(self):
-        fields, reason, cooldown = decide_seed_use(seed(), None, 0.3, action="likers",
+        fields, reason, cooldown = decide_seed_use(seed(), None, action="likers",
                                                    retire_reason="private profile", now=NOW)
         self.assertEqual(reason, "private profile")
         self.assertFalse(cooldown)
         self.assertNotIn("cooldown_until", fields)
 
     def test_soft_failure_needs_two_strikes(self):
-        f1, r1, _ = decide_seed_use(seed(), None, 0.3, action="likers", soft_reason="no posts", now=NOW)
+        f1, r1, _ = decide_seed_use(seed(), None, action="likers", soft_reason="no posts", now=NOW)
         self.assertIsNone(r1)
         self.assertEqual(f1["strikes"], 1)
-        f2, r2, cd2 = decide_seed_use(seed(strikes=1), None, 0.3, action="likers", soft_reason="no posts", now=NOW)
+        f2, r2, cd2 = decide_seed_use(seed(strikes=1), None, action="likers", soft_reason="no posts", now=NOW)
         self.assertEqual(r2, "no posts x2")
         self.assertTrue(cd2)
         self.assertIn("cooldown_until", f2)
 
     def test_good_use_ends_a_strike_streak(self):
-        fields, reason, _ = decide_seed_use(seed(strikes=1), 20, 0.3, action="likers", good=True, now=NOW)
+        fields, reason, _ = decide_seed_use(seed(strikes=1), 20, action="likers", good=True, now=NOW)
         self.assertIsNone(reason)
         self.assertEqual(fields["strikes"], 0)
 
-    def test_clearly_low_follow_back_starts_a_cooldown(self):
-        # 3 of 60 (5 %): even the upper 95 % bound (about 13 %) is under half of 0.35
-        s = seed(complete=60, followed_back=3)
-        _fields, reason, cooldown = decide_seed_use(s, 10, 0.35, action="likers", now=NOW)
-        self.assertTrue(reason.startswith("follow-back 3/60 in likers"))
-        self.assertTrue(cooldown)
-
-    def test_a_noisy_borderline_rate_does_not_retire(self):
-        # 11 of 65 (17 %) was retired against 0.35 on 2026-11-25; its upper bound is about 26 %
-        s = seed(complete=65, followed_back=11)
-        _fields, reason, _cd = decide_seed_use(s, 10, 0.35, action="likers", now=NOW)
+    def test_a_bad_rate_never_writes_a_retirement(self):
+        # the rate rule is stateless (rate_skip_reason, applied at load time): a use records nothing about it,
+        # so a seed cannot flap between a cool-down and its first use after it
+        s = seed(complete=200, followed_back=0, judge_rate=0.3)
+        fields, reason, cooldown = decide_seed_use(s, 10, action="likers", now=NOW)
         self.assertIsNone(reason)
+        self.assertFalse(cooldown)
+        self.assertNotIn("active", fields)
+        self.assertNotIn("cooldown_until", fields)
+
+
+class RateSkipReason(unittest.TestCase):
+    def test_clearly_low_follow_back_sits_out(self):
+        # 3 of 60 (5 %): even the upper 95 % bound (about 13 %) is under half of 0.35
+        reason = seeds.rate_skip_reason(seed(complete=60, followed_back=3, judge_rate=0.35), "likers")
+        self.assertTrue(reason.startswith("follow-back 3/60 in likers"))
+        self.assertIn("rest of pool 35%", reason)
+
+    def test_a_noisy_borderline_rate_does_not_sit_out(self):
+        # 11 of 65 (17 %) was retired against 0.35 on 2026-11-25; its upper bound is about 26 %
+        self.assertIsNone(seeds.rate_skip_reason(seed(complete=65, followed_back=11, judge_rate=0.35), "likers"))
 
     def test_low_follow_back_with_little_data_is_ignored(self):
-        s = seed(complete=10, followed_back=0)
-        _fields, reason, _cd = decide_seed_use(s, 10, 0.3, action="likers", now=NOW)
-        self.assertIsNone(reason)
+        self.assertIsNone(seeds.rate_skip_reason(seed(complete=10, followed_back=0, judge_rate=0.3), "likers"))
 
-    def test_no_baseline_means_no_rate_retirement(self):
-        s = seed(complete=100, followed_back=0)
-        _fields, reason, _cd = decide_seed_use(s, 10, None, action="likers", now=NOW)
-        self.assertIsNone(reason)
+    def test_no_yardstick_means_no_skip(self):
+        self.assertIsNone(seeds.rate_skip_reason(seed(complete=100, followed_back=0, judge_rate=None), "likers"))
+        self.assertIsNone(seeds.rate_skip_reason(seed(complete=100, followed_back=0), "likers"))
+
+    def test_the_same_numbers_always_give_the_same_answer(self):
+        s = seed(complete=60, followed_back=3, judge_rate=0.35)
+        self.assertEqual(seeds.rate_skip_reason(s, "likers"), seeds.rate_skip_reason(dict(s), "likers"))
 
 
 class WilsonUpper(unittest.TestCase):
@@ -149,6 +159,12 @@ class SeedWeight(unittest.TestCase):
 
     def test_saturated_seed_is_damped(self):
         self.assertAlmostEqual(seeds.seed_weight(seed(base_rate=0.4, last_saturation=90)), 0.1)
+
+    def test_damping_still_works_when_the_pool_average_is_very_low(self):
+        # the 0.01 floor used to come after the damping: 0.02 * 0.25 = 0.005 was lifted back to 0.01
+        plain = seeds.seed_weight(seed(base_rate=0.02))
+        damped = seeds.seed_weight(seed(base_rate=0.02, last_saturation=90))
+        self.assertAlmostEqual(damped, plain * 0.25)
 
 
 class DiscoveredSeedWeight(unittest.TestCase):
@@ -298,6 +314,86 @@ class LoadSeedPool(unittest.TestCase):
                 return {"account_rate": 0.4, "items": [{"id": "1", "handle": "a", "active": True, "complete": 50, "followed_back": 9}]}
         pool, _base, _all, _g = seeds.load_seed_pool(Api(), "acct", "a", "pool", action="likers")
         self.assertEqual((pool[0]["complete"], pool[0]["followed_back"]), (50, 9))
+
+    @staticmethod
+    def api_with(*rows, rates=None):
+        """rows: (handle, {action: (complete, followed_back)}, active)"""
+        items = [{"id": h, "handle": h, "active": active,
+                  "by_action": {a: {"complete": c, "followed_back": fb} for a, (c, fb) in acts.items()}}
+                 for h, acts, active in rows]
+
+        class Api:
+            def get_seeds(self, account_id):
+                return {"account_rate": 0.3, "action_rates": rates or {}, "items": items}
+        return Api()
+
+    def test_a_clearly_bad_seed_sits_out_the_run_and_nothing_is_written(self):
+        api = self.api_with(("bad", {"likers": (80, 2)}, True), ("ok1", {"likers": (100, 25)}, True),
+                            ("ok2", {"likers": (100, 25)}, True), rates={"likers": 0.2})
+        api.update_seed = lambda *a, **k: self.fail("the rate rule must not write")
+        notes = []
+        pool, _base, all_seeds, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers", note=notes.append)
+        self.assertEqual(sorted(s["handle"] for s in pool), ["ok1", "ok2"])
+        self.assertEqual(len(all_seeds), 3)          # discovery must still see it
+        self.assertEqual(len(notes), 1)
+        self.assertIn("bad 2/80", notes[0])
+
+    def test_the_seed_comes_back_when_its_old_numbers_age_out(self):
+        # same seed, the backend window now counts only 10 completed targets
+        api = self.api_with(("was_bad", {"likers": (10, 0)}, True), ("ok1", {"likers": (100, 25)}, True),
+                            ("ok2", {"likers": (100, 25)}, True), rates={"likers": 0.2})
+        pool, _b, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers")
+        self.assertIn("was_bad", [s["handle"] for s in pool])
+
+    def test_only_the_numbers_of_the_running_action_count(self):
+        api = self.api_with(("a", {"followers": (100, 1), "likers": (100, 25)}, True),
+                            ("b", {"likers": (100, 25)}, True), rates={"likers": 0.25, "followers": 0.3})
+        pool, _b, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers")
+        self.assertEqual(len(pool), 2)
+        pool, _b, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="followers")
+        self.assertEqual([s["handle"] for s in pool], ["b"])   # a is bad at followers; b has no followers data to judge
+
+    def test_the_yardstick_leaves_out_the_seed_itself(self):
+        # one big bad seed drags the pool average down to 0.1; against that it looks fine (2/60 vs 0.05 yardstick)
+        # but against the rest of the pool (0.3) it is bad
+        api = self.api_with(("big", {"likers": (60, 2)}, True), ("r1", {"likers": (60, 18)}, True),
+                            ("r2", {"likers": (60, 18)}, True), rates={"likers": 0.05})
+        pool, _b, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers")
+        self.assertEqual(sorted(s["handle"] for s in pool), ["r1", "r2"])
+
+    def test_a_small_rest_of_the_pool_falls_back_to_the_baseline(self):
+        # the rest has 50 targets (< MIN_POOL_RATE_SAMPLE): the judge rate is the server baseline
+        api = self.api_with(("a", {"likers": (60, 12)}, True), ("b", {"likers": (50, 25)}, True), rates={"likers": 0.2})
+        pool, base, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers")
+        self.assertEqual(base, 0.2)
+        by = {s["handle"]: s for s in pool}
+        self.assertEqual(by["a"]["judge_rate"], 0.2)
+
+    def test_retired_seeds_still_count_in_the_yardstick(self):
+        # the server pool average counts every seed of the account, so the bot does the same.
+        # a = 6/60 (10 %): fine against the active rest (30 %), too low against rest + a retired 50 % seed
+        rows = [("a", {"likers": (60, 6)}, True), ("r1", {"likers": (60, 18)}, True)]
+        pool, _b, _a, _g = seeds.load_seed_pool(self.api_with(*rows, rates={"likers": 0.3}), "acct", "", "pool", action="likers")
+        self.assertEqual(len(pool), 2)
+        rows.append(("old", {"likers": (200, 100)}, False))
+        pool, _b, _a, _g = seeds.load_seed_pool(self.api_with(*rows, rates={"likers": 0.3}), "acct", "", "pool", action="likers")
+        self.assertEqual([s["handle"] for s in pool], ["r1"])
+
+    def test_the_rate_rule_never_empties_the_pool(self):
+        api = self.api_with(("a", {"likers": (60, 2)}, True), ("old", {"likers": (200, 80)}, False), rates={"likers": 0.25})
+        notes = []
+        pool, _b, _a, _g = seeds.load_seed_pool(api, "acct", "", "pool", action="likers", note=notes.append)
+        self.assertEqual([s["handle"] for s in pool], ["a"])
+        self.assertEqual(notes, [])
+
+    def test_a_backend_without_by_action_uses_the_baseline_as_yardstick(self):
+        class Api(self.Api):
+            def get_seeds(self, account_id):
+                return {"account_rate": 0.4, "items": [
+                    {"id": "1", "handle": "a", "active": True, "complete": 50, "followed_back": 9},
+                    {"id": "2", "handle": "b", "active": True, "complete": 50, "followed_back": 20}]}
+        pool, _b, _a, _g = seeds.load_seed_pool(Api(), "acct", "", "pool", action="likers")
+        self.assertEqual({s["judge_rate"] for s in pool}, {0.4})
 
     def test_a_removed_seed_is_not_created_again(self):
         # the tombstone comes back from the API as an inactive row

@@ -6,9 +6,10 @@
 # comma-separated text, seeds are:
 #   - picked in proportion to their smoothed follow-back rate (a new seed starts
 #     at the pool average of the action so it gets explored; saturated seeds are damped),
-#   - retired when they stop paying (two saturated uses in a row, or a rate
-#     whose upper confidence bound is under half of the pool average of the same
-#     action once there is enough data),
+#   - rested when they stop paying: two saturated uses in a row start a cool-down,
+#   - left out of a run (nothing is written) when the upper confidence bound of their
+#     follow-back rate in that action is under half of the rate of the REST of the pool,
+#     both counted over the same recent window (see load_seed_pool),
 #   - replenished from the best seed's "Similar accounts" carousel whenever the
 #     active pool drops below the floor.
 # Follow-back numbers come from the backend (derived from follow_targets.source),
@@ -29,8 +30,9 @@ POOL_FLOOR = 10            # discover more seeds when fewer than this are active
 POOL_CEILING = 30          # never grow past this
 DISCOVERY_MAX_PER_PASS = 5 # new seeds per discovery pass — keeps unproven seeds from swamping proven ones
 SATURATION_RETIRE = 80     # % of the pool already known
-MIN_COMPLETE_RETIRE = 30   # completed targets before a low rate can retire a seed
-RATE_CONFIDENCE_Z = 1.645  # one-sided 95 %: a seed retires on its rate only when even the optimistic bound is low
+MIN_COMPLETE_FOR_RATE = 30 # completed targets (in the window) before a low rate can leave a seed out of a run
+MIN_POOL_RATE_SAMPLE = 100 # completed targets the rest of the pool needs before it is the yardstick (else the server baseline)
+RATE_CONFIDENCE_Z = 1.645  # one-sided 95 %: a seed sits out only when even the optimistic bound is low
 PRIOR_STRENGTH = 10        # a seed starts with this many imaginary completed targets at the pool average rate
 DEFAULT_PRIOR_RATE = 0.5   # the prior when the backend has no pool average yet
 _DISCOVERY_MAX_PARENTS = 3 # parents to try per pass before giving up (some profiles have no Similar panel)
@@ -44,7 +46,7 @@ def parse_group(group_csv):
     return [h.strip().lstrip("@") for h in (group_csv or "").split(",") if h.strip()]
 
 
-def load_seed_pool(apiClient, account_id, group_csv, group_mode="manual", log=None, action=None):
+def load_seed_pool(apiClient, account_id, group_csv, group_mode="manual", log=None, action=None, note=None):
     """(pool, baseline_rate, all_seeds, group_handles).
 
     group_mode "manual": the pool IS the account-group text — plain entries
@@ -60,7 +62,16 @@ def load_seed_pool(apiClient, account_id, group_csv, group_mode="manual", log=No
     become the numbers of THAT action, and baseline_rate is the follow-back rate of the whole
     pool in that action (the account-wide rate when the pool has too little data). A seed is
     judged against seeds that were mined the same way: likers follow back less often than
-    suggested accounts, so the account-wide rate (dominated by those) is the wrong yardstick."""
+    suggested accounts, so the account-wide rate (dominated by those) is the wrong yardstick.
+
+    The rate rule keeps no state. For each seed, judge_rate is the follow-back rate of the REST of
+    the pool in this action (the seed's own targets taken out, so a big bad seed does not lower
+    its own bar; the baseline when the rest has under MIN_POOL_RATE_SAMPLE targets). A seed that
+    rate_skip_reason() condemns sits out THIS run: it stays in all_seeds (discovery must not
+    re-add it) and nothing is written to the server. The backend counts only the last
+    FOLLOW_WINDOW_DAYS days, so the old numbers age out and the seed gets a new chance by itself.
+    Only the numbers of the running action count, so one action cannot rest a seed for another.
+    The pool never ends up empty because of this rule. note(text) reports the seeds that sit out."""
     group_handles = parse_group(group_csv)
     manual_pool = [{"handle": h, "id": None} for h in group_handles]
     if group_mode != "pool":
@@ -81,14 +92,27 @@ def load_seed_pool(apiClient, account_id, group_csv, group_mode="manual", log=No
         base = (data.get("action_rates") or {}).get(action) if action else None
         if base is None:
             base = data.get("account_rate")
+        windowed = bool(action) and all(s.get("by_action") is not None for s in items)
         for s in items:
             if action and s.get("by_action") is not None:
                 a = s["by_action"].get(action) or {"complete": 0, "followed_back": 0}
                 s["complete"], s["followed_back"] = a["complete"], a["followed_back"]
                 s["rate"] = round(a["followed_back"] / a["complete"], 3) if a["complete"] else None
             s["base_rate"] = base
+        total_c = sum(int(s.get("complete") or 0) for s in items)
+        total_fb = sum(int(s.get("followed_back") or 0) for s in items)
+        for s in items:
+            rest_c = total_c - int(s.get("complete") or 0)
+            rest_fb = total_fb - int(s.get("followed_back") or 0)
+            s["judge_rate"] = round(rest_fb / rest_c, 3) if windowed and rest_c >= MIN_POOL_RATE_SAMPLE else base
         active = [s for s in items if s.get("active", True)]
-        return active, base, list(items), group_handles
+        pool = [s for s in active if not rate_skip_reason(s, action)]
+        if pool and len(pool) < len(active) and note:
+            sat_out = [s for s in active if s not in pool]
+            shown = ", ".join(f"{s['handle']} {s.get('followed_back') or 0}/{s.get('complete') or 0}" for s in sat_out[:5])
+            more = f" and {len(sat_out) - 5} more" if len(sat_out) > 5 else ""
+            note(f"{len(sat_out)} seed(s) sit out this run (low follow-back in {action or 'all actions'}): {shown}{more}")
+        return (pool or active), base, list(items), group_handles
     except Exception as e:
         if log:
             log(f"seed pool unavailable ({str(e).splitlines()[0][:80] if str(e) else type(e).__name__}) - using the account group text")
@@ -106,6 +130,23 @@ def wilson_upper(successes, n, z=RATE_CONFIDENCE_Z):
     return min(1.0, (centre + margin) / (1 + z2 / n))
 
 
+def rate_skip_reason(seed, action=None):
+    """Why a seed sits out the run, or None. Pure and stateless: the numbers are the seed's own
+    (complete, followed_back) in the running action and judge_rate is the rate of the rest of the pool.
+    The seed sits out when even the optimistic end (upper 95 % bound) of its rate is under half of
+    judge_rate. Needs MIN_COMPLETE_FOR_RATE completed targets and a judge_rate."""
+    judge = seed.get("judge_rate")
+    complete = int(seed.get("complete") or 0)
+    if not judge or complete < MIN_COMPLETE_FOR_RATE:
+        return None
+    fb = int(seed.get("followed_back") or 0)
+    upper = wilson_upper(fb, complete)
+    if upper < judge / 2:
+        where = f" in {action}" if action else ""
+        return f"follow-back {fb}/{complete}{where} (at most {upper:.0%}) vs rest of pool {judge:.0%}"
+    return None
+
+
 def seed_weight(seed):
     """Pick weight: the follow-back rate smoothed toward the pool average of the same action
     (seed["base_rate"]), as if the seed had PRIOR_STRENGTH earlier targets at that rate. A new
@@ -117,9 +158,10 @@ def seed_weight(seed):
     if base is None:
         base = DEFAULT_PRIOR_RATE
     weight = (fb + PRIOR_STRENGTH * base) / (complete + PRIOR_STRENGTH)
+    weight = max(weight, 0.01)
     if int(seed.get("last_saturation") or 0) >= SATURATION_RETIRE:
-        weight *= 0.25
-    return max(weight, 0.01)
+        weight *= 0.25   # after the floor, so a very low pool average cannot cancel the damping
+    return weight
 
 
 def order_seeds(pool):
@@ -138,7 +180,7 @@ def pick_seed(pool):
     return order_seeds(pool)[0] if pool else None
 
 
-def decide_seed_use(seed, saturation_pct, account_rate, action=None, retire_reason=None, soft_reason=None, good=False,
+def decide_seed_use(seed, saturation_pct, action=None, retire_reason=None, soft_reason=None, good=False,
                     dry_label=None, now=None):
     """Pure decision for one use of a seed. Returns (fields, reason, cooldown):
     the fields to PATCH, the retirement reason (None = keep the seed), and whether
@@ -148,8 +190,6 @@ def decide_seed_use(seed, saturation_pct, account_rate, action=None, retire_reas
                    ("not found", "private profile").
     soft_reason:   a failure that could be transient ("no posts"). One strike; the
                    second strike in a row starts a cool-down.
-    account_rate:  the baseline: follow-back rate of the pool in this action (see load_seed_pool).
-                   A seed rests when the upper 95 % bound of its own rate is under half of it.
     good:          the use opened the seed and read rows; it ends a strike streak.
     dry_label:     the use had no rows to judge (no likes link, no candidates) and was
                    marked 100 % so the pool damps it. Two such uses in a row retire the
@@ -184,16 +224,6 @@ def decide_seed_use(seed, saturation_pct, account_rate, action=None, retire_reas
             else:
                 reason = f"saturated {prev_sat}% then {int(saturation_pct)}% ({action})"
             cooldown = True
-        else:
-            complete = int(seed.get("complete") or 0)
-            fb = int(seed.get("followed_back") or 0)
-            if complete >= MIN_COMPLETE_RETIRE and account_rate:
-                upper = wilson_upper(fb, complete)
-                if upper < account_rate / 2:
-                    # Even the optimistic end of the seed's rate is under half of the pool average.
-                    where = f" in {action}" if action else ""
-                    reason = f"follow-back {fb}/{complete}{where} (at most {upper:.0%}) vs pool {account_rate:.0%}"
-                    cooldown = True
     if reason:
         fields.update(active=False, retire_reason=reason)
         if cooldown:
@@ -201,7 +231,7 @@ def decide_seed_use(seed, saturation_pct, account_rate, action=None, retire_reas
     return fields, reason, cooldown
 
 
-def finish_seed_use(apiClient, seed, saturation_pct, account_rate, account, scope, lbl, _p,
+def finish_seed_use(apiClient, seed, saturation_pct, account, scope, lbl, _p,
                     retire_reason=None, action=None, soft_reason=None, good=False, dry_label=None):
     """Record the use and retire the seed when the numbers say so (or when the
     caller already knows why, e.g. "private profile"). No-op for legacy (non-API) seeds."""
@@ -209,7 +239,7 @@ def finish_seed_use(apiClient, seed, saturation_pct, account_rate, account, scop
         return
     handle = seed.get("handle")
     fields, reason, cooldown = decide_seed_use(
-        seed, saturation_pct, account_rate, action=action, retire_reason=retire_reason, soft_reason=soft_reason, good=good,
+        seed, saturation_pct, action=action, retire_reason=retire_reason, soft_reason=soft_reason, good=good,
         dry_label=dry_label,
     )
     if reason:
@@ -234,15 +264,15 @@ class SeedBook:
     at once. After CIRCUIT_BREAKER failures in a row with no success, tripped()
     is True and the caller stops the run."""
 
-    def __init__(self, apiClient, account_rate, account, scope, lbl, _p, action):
-        self.apiClient, self.account_rate = apiClient, account_rate
+    def __init__(self, apiClient, account, scope, lbl, _p, action):
+        self.apiClient = apiClient
         self.account, self.scope, self.lbl, self._p, self.action = account, scope, lbl, _p, action
         self.pending = []
         self.successes = 0
         self.consecutive_failures = 0
 
     def _finish(self, seed, saturation_pct, **kw):
-        finish_seed_use(self.apiClient, seed, saturation_pct, self.account_rate, self.account,
+        finish_seed_use(self.apiClient, seed, saturation_pct, self.account,
                         self.scope, self.lbl, self._p, action=self.action, **kw)
 
     def ok(self, seed, saturation_pct):

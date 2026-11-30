@@ -326,17 +326,17 @@ def do_follow_engagers(driver, account, target_count, apiClient, account_id, mod
         follow_date = date.today()
         known = load_known_handles(apiClient, account_id, account, _scope, _lbl, _p)
 
-        account_rate = None
         if mode == "topics":
             seed_list = [{"handle": s.strip().lstrip("#"), "id": None} for s in (seeds or "").split(",") if s.strip()]
             random.shuffle(seed_list)
         else:
             # Manual account group (uniform) or the follow-back-weighted seed pool
             # that grows itself when it runs low.
-            seed_pool, account_rate, all_seeds, group_handles = load_seed_pool(
+            seed_pool, _base_rate, all_seeds, group_handles = load_seed_pool(
                 apiClient, account_id, seeds, group_mode,
                 log=lambda m: _p(client_log_line(account, _scope, f"{_lbl}Warning: {m}")),
                 action="likers",
+                note=lambda m: _p(client_log_line(account, _scope, f"{_lbl}{m}")),
             )
             if group_mode == "pool":
                 maybe_discover_seeds(driver, apiClient, account_id, account, seed_pool, all_seeds, group_handles, _scope, _lbl, _p)
@@ -348,7 +348,7 @@ def do_follow_engagers(driver, account, target_count, apiClient, account_id, mod
             module_errors_log += f"{action_label or _fallback_label}: {msg}\n"
             return 0, module_errors_log, module_warnings_log
 
-        book = SeedBook(apiClient, account_rate, account, _scope, _lbl, _p, "likers")
+        book = SeedBook(apiClient, account, _scope, _lbl, _p, "likers")
         for seed_entry in seed_list:
             if status_store.is_bot_paused() or followed_count >= target_count:
                 break
