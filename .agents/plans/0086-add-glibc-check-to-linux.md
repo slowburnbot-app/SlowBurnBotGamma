@@ -4,9 +4,9 @@ title: Add glibc check to Linux release build
 task: 0086-add-glibc-check-to-linux
 repo: ~/projects/SlowBurnBot
 branch: main
-status: open
+status: done
 created: 2026-11-21
-updated: 2026-11-25
+updated: 2026-11-30
 ---
 
 ## Goal
@@ -61,8 +61,8 @@ image has. A green release run must mean that the image can start.
 2. [x] Add a step to the `linux` job in `.github/workflows/release-bot-client.yml`, after "Build with PyInstaller" and before "Build and push Docker image". The maximum is the glibc of the runtime image (2.41).
 3. [x] Add the same step to the `linux-arm64` job.
 4. [x] Check that the step fails on a too-new binary and passes on a good one: done locally with the v1.223 binary and a low limit. The first real proof is the next release run.
-5. [ ] Release the next bot version and check that both jobs show the step and that it passes (the run log line `check_glibc: N libraries read; highest need: ...`). If the step is wrong, the release fails before the image push (safe, but it blocks the release).
-6. [x] Record in the release memory note that the check exists (done 2026-11-25). Remove the manual method from that note after step 5 passes.
+5. [x] Done 2026-11-30 (bot v1.225, run 46508383527: success; both jobs ran the step; `linux` and `linux-arm64` each: `check_glibc: 133 libraries read; highest need: 2.38 (libcrypto.so.3); runtime glibc: 2.41`). Release the next bot version and check that both jobs show the step and that it passes (the run log line `check_glibc: N libraries read; highest need: ...`). If the step is wrong, the release fails before the image push (safe, but it blocks the release).
+6. [x] Record in the release memory note that the check exists (done 2026-11-25). The manual method was removed from that note on 2026-11-30 (step 5 passed).
 
 ## Key files
 
