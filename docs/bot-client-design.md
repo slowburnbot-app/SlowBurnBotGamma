@@ -36,7 +36,7 @@ For the diagnosis of run logs and stalled clients see `docs/run-log-review.md`.
 - Alerts use the Login/Error channel preferences. Do not use the word "restricted" (it means age-restricted topics elsewhere).
 - Dev switch: `BURNBOT_SIMULATE_ACTION_LIMIT=like:hard|like:revert|follow:revert|follow:hard|status:flagged`, once per process, only with `bot_debug` on.
 - The thresholds are guesses. Each trip uploads a `failure` record `action-limit/<verb>` for tuning.
-- Open gap (checked 2026-12-06): `account_settings.actions_random_order` is in the model but no Alembic revision creates it (`scripts/add_actions_random_order.py` exists). Production has the column. A fresh database from `alembic upgrade head` does not.
+- `account_settings.actions_random_order` had no Alembic revision until `f8a9b0c1d2e3` (2026-12-06; production got the column from `scripts/add_actions_random_order.py`). The revision uses `ADD COLUMN IF NOT EXISTS`, so it is safe on production.
 
 ## Login with SMS or 2FA (v1.183)
 
