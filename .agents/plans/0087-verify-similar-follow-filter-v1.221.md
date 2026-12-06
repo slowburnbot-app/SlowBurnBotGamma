@@ -6,7 +6,7 @@ repo: ~/projects/SlowBurnBot
 branch: main
 status: open
 created: 2026-11-21
-updated: 2026-11-25
+updated: 2026-12-06
 ---
 
 ## Goal
@@ -56,8 +56,8 @@ None.
 2. [x] In each `[similar]` action, check that the `card [...]` lines show posts, followers and following, and that no line says `no-card`. Count the `[-skip]` lines (too_big, low_ratio, private). Done: 142 cards, 0 `no-card`.
 3. [x] Count the warnings `no See all link in Similar accounts` and `Similar accounts list did not open or has no Follow rows`. If more than about 1 in 3 targets, find the cause on the live page. Done: 29% of the targets had no panel, 0 dialog failures.
 4. [x] Check the follow counts against the settings (5+rand5 for triagespirits, 4+rand4 for theburleybar). A lower count is expected, because the filters now remove accounts. Done: 12 of 26, mostly known accounts.
-5. [ ] After about 2 weeks (from 2026-12-04), compare the follow-back of the new "similar" follows with the old 0-7%.
-6. [ ] Check why `theburleybar` found no Similar accounts panel on 3 of 3 targets (`ellicott.co`, `taproomspringhouse`, `551west`) on the live page.
+5. [ ] After about 2 weeks (from 2026-12-04, so on 2026-12-18), compare the follow-back of the new "similar" follows with the old 0-7%. Data on 2026-12-06 (logs of 12-01 to 12-05, v1.225): 46 follows from `follow[similar]` (23 for each account); 276 of 277 cards had numbers; 46 of 277 candidates passed the filters (135 `too_big`, 96 `low_ratio`); 10 Similar seeds went to a 30-day rest in 4 days. Follow-back is known only at unfollow time, so the check can need more time.
+6. [x] Check why `theburleybar` found no Similar accounts panel on 3 of 3 targets (`ellicott.co`, `taproomspringhouse`, `551west`) on the live page. Done 2026-12-06 from the run logs (no live page needed): in the logs of 2026-12-01 to 12-05 (v1.225) the warning "no Similar accounts panel" did not appear. The log has 27 "list opened" lines for 27 targets of `theburleybar` and 19 such lines for 18 targets of `triagespirits`. 0 warnings "list did not open" or "no See all link". The problem of 11-25 did not return. If it returns, check the live page.
 
 ## Key files
 
