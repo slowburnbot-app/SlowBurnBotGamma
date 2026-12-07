@@ -26,14 +26,15 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
 
 ## Context
 
-- No code is changed yet. The plan has the results of the review of 2026-12-07, and the user
-  approved them. The implementation starts after the answers to the open decisions (step 1).
+- No code is changed yet. The plan has the results of the review of 2026-12-07. The user
+  answered all open decisions on 2026-12-07 (see Decisions). The next step is step 2. The user
+  did not start the implementation yet.
 - Measurements of the efficiency review (2026-12-06, on FinchServ, in throwaway containers and
   from 57 sessions in the run logs):
   - Image 2.08 GB; the apt layer is 1.18 GB. The Chrome `.deb` installs without
     `--no-install-recommends`. It pulls cpp, perl, and more. The Debian `novnc` package pulls
     Node.js. The Debian `websockify` package pulls Debian Python 3.13 and numpy. `gnupg` is not used.
-  - A test image with the changes of step 11 (change 1) was 1.48 GB. In it, Chrome 158 and
+  - A test image with the changes of step 12 (change 1) was 1.48 GB. In it, Chrome 158 and
     chromedriver started, WebGL rendered with SwiftShader, and `vnc.html` answered HTTP 200. The
     bot itself did not run in that image. The test image is deleted.
   - Binary 74.7 MB compressed, 174.6 MB unpacked. pandas, numpy, and OpenBLAS are about 18.5 MB
@@ -69,6 +70,13 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
   - The tests run with no Selenium and no psutil (`tests/_stubs.py` has mocks). `burnBot_login`
     imports in the test environment with 5 more stubs after change 2 (tried on 2026-12-07).
     `WebDriverWait`, `By`, and `TimeoutException` are mocks there.
+  - The caller of `check_login` has a guard (`bot-client/burnBot_login.py:1672`): when the check
+    gives the name of a different user, the session stops and does not log in, because a login in
+    that state can link 2 Instagram accounts. The caller starts a new check when `check_login`
+    gives `CHECK_ERROR` (line 1575).
+  - The username fallback of `check_login` (lines 1019 to 1026) gives the first `"username":"..."`
+    text of the page that has more than 3 characters and is not `sign up` or `log in`.
+    `_extract_logged_in_username` (line 328) has the same fallback; this item does not change it.
 - Facts from the review of 2026-12-07:
   - websockify 0.13.0 uses numpy only if it is there (`websockify/websocket.py:27`). Without
     numpy it prints a warning of 2 lines at each start. `bot-client/requirements.txt` feeds only
@@ -88,53 +96,64 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
   - The cache key of the apt layer includes the digest of `python:3.12-slim`. The layer builds
     again when this tag moves, and when `CHROME_REFRESH` changes.
   - `bot-client/Dockerfile.linux` installs `gnupg` and has no key step.
-  - Not tested: the PyInstaller bootloader sets the library path of a onedir build (step 15 is the
-    test), and Chrome trims a cache that is above the limit at its next write (step 10 is the test).
+  - Not tested: the PyInstaller bootloader sets the library path of a onedir build (step 18 is the
+    test), and Chrome trims a cache that is above the limit at its next write (step 11 is the test).
+  - Not tested: the paths of the Selenium Manager programs in the PyInstaller build (step 16
+    confirms them in the build output).
 - Findings of the review of 2026-12-07 and their state:
   - Other review 1 (websockify fails without numpy): decided against, numpy is optional. Only the
-    warning is in the plan (step 12).
+    warning is in the plan (step 13).
   - Other review 2 (the `readyState` poll ends too early): in the plan (step 3). No new minimum
     wait: line 1938 has one.
   - Other review 3 (onedir and `LD_LIBRARY_PATH`): decided against as written. The related gap is
-    in the plan (step 16).
+    in the plan (step 19).
   - Other review 4 (the script of change 3b is not specified): in the plan (step 4).
-  - Other review 5 (the cache stays above the limit): decided against; the check of step 10 stays.
-  - Other review 6a (fonts, full session): in the plan (steps 15 and 16).
+  - Other review 5 (the cache stays above the limit): decided against; the check of step 11 stays.
+  - Other review 6a (fonts, full session): in the plan (steps 18 and 19).
   - Other review 6b (`gnupg` for the Chrome key): decided against, the Dockerfile has no key step.
-  - Other review 6c (`provenance: false`): in the plan (step 14).
-  - Other review 6d (old "Nuitka" comment): open, item C.
-  - Release gate and `docker/setup-buildx-action`: in the plan (steps 6, 14, 19).
-  - Prune count 25: in the plan (step 14).
-  - Cache and the base image: in D2 and in the plan (step 21).
-  - Test on a helper: in the plan (steps 4 and 7).
+  - Other review 6c (`provenance: false`): in the plan (step 17).
+  - Other review 6d (old "Nuitka" comment): in the plan (step 14, item C).
+  - Release gate and `docker/setup-buildx-action`: in the plan (steps 7, 17, 22).
+  - Prune count 25: in the plan (step 17).
+  - Cache and the base image: in Decisions (D2) and in the plan (step 24).
+  - Test on a helper: in the plan (steps 4 and 8).
   - Text of change 3a: in the plan (step 3).
-  - websockify warning: in the plan (step 12).
-  - Test on client02 before release B, and the rollback: in the plan (steps 16 and 20).
-  - Failure counts in the log review: in the plan (step 10).
+  - websockify warning: in the plan (step 13).
+  - Test on client02 before release B, and the rollback: in the plan (steps 19 and 23).
+  - Failure counts in the log review: in the plan (step 11).
   - Text errors (step number, image size): corrected in Goal and Context.
-  - Note on release B for Windows customers: in D3.
-- Open decisions (recommended answer first). Get the answers in step 1:
-  - D1, change 4 method: a registry build cache (one Dockerfile; the glibc check does not
-    change), or a separate base image with Chrome built by its own workflow.
-  - D2, how often the image gets a new Chrome: once a week, or once a month. Now each release
-    gets the newest Chrome. The image also gets a new Chrome when `python:3.12-slim` moves to a
-    new digest.
-  - D3, releases: 2 releases (A = code for both platforms and the gate, B = Docker image only).
-    Release B also builds a new Windows EXE and a new macOS binary, and the dashboard shows the
-    v1.227 banner, with no change for the customers on Windows and macOS.
-- Beyond the ask (each needs its own yes from the user; not in the plan steps):
-  - A. Remove the Selenium Manager programs for the other platforms from each build (11 MB
-    compressed on Linux).
-  - B. Correct the username fallback in `check_login`: it takes any `"username":"` text in the
-    page as the logged-in account.
-  - C. Correct the 2 old "Nuitka" comments (`bot-client/burnBot.py:270` and the comment of
-    `SLOWBURN_FROZEN` in `bot-client/Dockerfile.linux`): the build uses PyInstaller.
+  - Note on release B for Windows customers: in Decisions (D3).
+- Beyond the ask (each item has its own yes from the user, 2026-12-07; see Decisions):
+  - A. Remove the Selenium Manager programs for Windows and macOS from the Linux build only
+    (11 MB compressed). Step 16.
+  - B. Correct the username fallback in `check_login`, with the guard of the caller kept. Step 5.
+  - C. Correct the 2 old "Nuitka" comments. Step 14.
 - Not in this item (the decision of the user): the old profiles on client01 (`user_marketalleygin`,
   `user_timeforashifty`, `user_triagespirits`, about 3.9 GB) and
   `user_timeforashifty.bak-20261110` on client03 (287 MB). Windows `upx=True`.
 
 ## Decisions
 
+- 2026-12-07, D1 (the user): change 4 uses a registry build cache. Reason: one Dockerfile, and
+  the glibc check does not change.
+- 2026-12-07, D2 (the user): the image gets a new Chrome once a month (`CHROME_REFRESH` is the
+  month). Reason: fewer large downloads. The recommendation was once a week. Chrome can be 1
+  major version behind the stable release. The image also gets a new Chrome when
+  `python:3.12-slim` moves to a new digest.
+- 2026-12-07, D3 (the user): 2 releases. Release A has the code changes for all platforms, the
+  gate change, and item B. Release B has the Docker image changes and the items A and C. Reason:
+  the run logs confirm release A before release B. Release B also builds a new Windows EXE and a
+  new macOS binary, and the dashboard shows the v1.227 banner, with no change for the customers
+  on Windows and macOS.
+- 2026-12-07, item A (the user): yes, for the Linux build only. Reason: the local checks can
+  confirm it, and no local test exists for the Windows and macOS builds.
+- 2026-12-07, item B (the user): yes, in release A, and the guard of the caller stays. If the
+  name of the account of the session is in the page, the fallback gives that name. If only other
+  names are in the page, the result stays as today (the session stops with "logged in as @x").
+  Reason: a version that counts such a page as logged out sends it to the login step, which goes
+  around the guard against linked accounts.
+- 2026-12-07, item C (the user): yes, in release B. Reason: only comment text, and the plan
+  already edits the lines next to both comments.
 - 2026-12-07, release gate: add the OCI manifest type to the `Accept` header of the gate, and
   ship it in release A. Reason: the build action of change 4 pushes OCI manifests, and the gate
   must accept them before release B. The alternative (`oci-mediatypes=false` in the workflow)
@@ -142,8 +161,9 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
 - 2026-12-07, test before release B: run the local image on `slowburn-client02` for 1 session
   before `:latest` moves, and keep a rollback line. Reason: `_start_vnc_services` runs after the
   activation, so the local check does not start x11vnc and websockify from the bot.
-- 2026-12-07, tests: put the wait of change 3b in a helper and do the test on the helper.
-  Reason: the test environment has no Selenium, so a test of the full `check_login` does not work.
+- 2026-12-07, tests: put the wait of change 3b and the fallback of item B in helpers and do the
+  tests on the helpers. Reason: the test environment has no Selenium, so a test of the full
+  `check_login` does not work.
 - 2026-12-07, websockify warning: set `PYTHONWARNINGS=ignore` for the child processes. Reason:
   numpy for the image is about 60 MB, and the warning adds 2 lines to the TUI log at each start.
 - 2026-12-07, prune: keep 25 package versions. Reason: 5 versions for each release, 5 releases.
@@ -156,38 +176,43 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
 
 ## Plan
 
-1. [ ] Get the answers of the user to D1, D2, and D3, then ask about the items A, B, and C, 1 at a time.
+1. [x] Get the answers of the user to D1, D2, and D3, then ask about the items A, B, and C, 1 at a time.
 2. [ ] Change 2: remove the `pandas`, `safe_sort`, and `ChromeDriverManager` imports in `bot-client/burnBot_imports.py` (lines 26, 29, 44) and at `bot-client/burnBot_accountSession_setup.py:11`; remove `pandas` and `webdriver-manager` from `bot-client/requirements.txt`.
 3. [ ] Change 3a: at `bot-client/burnBot_accountSession_setup.py:1893`, replace `time.sleep(8)` with a poll every 0.25 s until `driver.window_handles` has a window and `document.readyState` is `complete`, limit 8 s, and a debug line with the time of the wait; the poll catches each exception and never raises; keep the verification block at line 1896 (it owns the retry) and the `time.sleep(2)` at line 1938.
 4. [ ] Change 3b: in `bot-client/burnBot_login.py`, add the helper `_wait_login_form_or_viewer(driver, timeout=12.0, poll=0.5)` that uses only `driver.execute_script` and `time`; the script is `return document.getElementsByName('username').length ? 'form' : (document.documentElement.outerHTML.indexOf(arguments[0]) !== -1 ? 'viewer' : null);` with the marker `"xdt_viewer":{"user":{"username":"` as the argument; it returns `"form"`, `"viewer"`, or `None` at the limit; a poll that raises counts as no sign, and if every poll raised, the helper raises the last exception; at line 999 `check_login` calls the helper in place of the `WebDriverWait`, and the code after the wait stays the same.
-5. [ ] Change 6: in `setup_chrome_options` (`bot-client/burnBot_accountSession_setup.py`), add `--disk-cache-size=268435456` on all platforms, unless the INI `add_argument` already sets `--disk-cache-size`.
-6. [ ] Release gate: at `app/services/github_actions.py:64`, add `application/vnd.oci.image.manifest.v1+json` to the `Accept` header of `ghcr_image_has_tag` (check the line endings first with `grep -c $'\r'`).
-7. [ ] Tests: add stubs for `psutil`, `selenium.webdriver.chrome`, `selenium.webdriver.chrome.options`, `selenium.webdriver.chrome.service`, and `selenium.webdriver.support.wait` to `tests/_stubs.py`; add `tests/test_check_login.py` for `_wait_login_form_or_viewer` (fake driver and a patched `time`: the marker gives `"viewer"` with no wait; the form gives `"form"`; no sign gives `None` at the limit; 1 poll that raises does not stop the wait; if every poll raises, the helper raises) and for `_extract_logged_in_username`; run `.venv/bin/python -m unittest discover -s tests -t .`.
-8. [ ] Local check: build the Linux binary in a new venv from the new requirements; expect about 56 MB, no pandas or numpy in the archive, idle memory about 73 MB in a throwaway container from the current image.
-9. [ ] Set `BOT_VERSION` to 1.226 in `bot-client/burnBot_version.py`, commit, and release A only when the user says "deploy".
-10. [ ] After the user updates the clients: after 3 days, read the run logs (`docs/run-log-review.md`); expect a Chrome start median under 2 s and a login check median about 16 s; compare the counts of `connection verification failed`, `chrome driver connected on 2nd attempt`, and `check: login form detected` for the 3 days before and the 3 days after, and tell the user if a count is clearly higher; check that the HTTP cache of 1 profile is under 300 MB (ask before any delete).
-11. [ ] Change 1 in `bot-client/Dockerfile.linux` (CRLF): Chrome `.deb` with `--no-install-recommends`; no `gnupg`, `novnc`, or `websockify` from apt; noVNC v1.6.0 upstream tarball with a sha256 check into `/usr/share/novnc`; `pip install --no-cache-dir --no-deps websockify==<pinned>`; delete the Chrome locales except `en-US.pak` (amd64 and arm64); purge `unzip`.
-12. [ ] websockify warning: in `_start_vnc_services` (`bot-client/burnBot.py:273`), set `clean_env['PYTHONWARNINGS'] = 'ignore'` after the 2 variables are removed.
-13. [ ] Change 5: onedir build in `bot-client/SlowBurnBot.linux.spec` (`exclude_binaries=True` and `COLLECT`); copy the folder to `/app/slowburnbot/` in `bot-client/Dockerfile.linux`; start `/app/slowburnbot/slowburnbot` in `bot-client/entrypoint.sh`; add a folder mode to `scripts/check_glibc.py`; copy the folder (`cp -r`) and check it in `.github/workflows/release-bot-client.yml`.
-14. [ ] Change 4 (if D1 = registry cache) in `.github/workflows/release-bot-client.yml` and `bot-client/Dockerfile.linux`: `ARG CHROME_REFRESH` used in the apt step, set to the week (or month, per D2) by the workflow; `docker/setup-buildx-action`, then `docker/build-push-action` with the registry cache tags `:buildcache-amd64` and `:buildcache-arm64` and `provenance: false`, in the `linux` and `linux-arm64` jobs; the prune step ignores `^(latest|buildcache-.*)$` and has `min-versions-to-keep: 25`.
-15. [ ] Local check of the new image against the current image: the same `fc-list` font list (stop and add the missing font package if not), the same WebGL vendor and renderer, Chrome, chromedriver, Xvfb, and websockify work, a noVNC connection shows the screen of Xvfb (not only HTTP 200 for `vnc.html`), the bot stops at the activation prompt, no `/tmp/_MEI*`, `check_glibc.py` on the folder gives exit 0 with `--max 2.41` and exit 1 with `--max 2.30`, image about 1.58 GB.
-16. [ ] Test before release B: give the image of step 15 a local tag; agree with the user on the commands that start `slowburn-client02` from a local tag (`update-client.sh` pulls from GHCR); the user runs 1 session and watches it in noVNC (the login check and 1 action work, the TUI log shows `services ready` and no websockify warning); stop if the session fails.
-17. [ ] Update `docs/release-and-deploy.md` (onedir, the glibc check of a folder, the build cache, the Chrome refresh and the base image, the prune rule, the `Accept` header of the gate).
-18. [ ] Set `BOT_VERSION` to 1.227, commit, and release B only when the user says "deploy".
-19. [ ] After release B: check that the release script shows `image=True` and `arm64=True`, and that `docker buildx imagetools inspect` of `:latest` shows amd64 and arm64.
-20. [ ] The user updates `slowburn-client02` first and watches 1 session in noVNC, then updates clients 01, 03, and 04. Rollback if client02 fails: ask the user, then set the `image:` of client02 in `~/services/slowburn/compose.yml` to `:1.226` and run `update-client.sh` again.
-21. [ ] At the next release after B with the same `CHROME_REFRESH` value and the same digest of `python:3.12-slim`: check that the build log shows `CACHED` for the apt step and that the apt layer has the same digest in both versions. A new period or a new base digest explains a build with no `CACHED`.
+5. [ ] Item B: in `bot-client/burnBot_login.py`, move the username fallback of `check_login` (lines 1019 to 1026) into the helper `_fallback_logged_in_username(page_source, account)`; if `account` is given and a match is equal to it (case ignored), the helper returns `account`; if not, it returns the first match that passes the filter of today (more than 3 characters, not `sign up`, not `log in`), or `None`; `check_login` returns `True` with this name as today, so the guard at line 1672 stays in effect; do not change `_extract_logged_in_username`.
+6. [ ] Change 6: in `setup_chrome_options` (`bot-client/burnBot_accountSession_setup.py`), add `--disk-cache-size=268435456` on all platforms, unless the INI `add_argument` already sets `--disk-cache-size`.
+7. [ ] Release gate: at `app/services/github_actions.py:64`, add `application/vnd.oci.image.manifest.v1+json` to the `Accept` header of `ghcr_image_has_tag` (check the line endings first with `grep -c $'\r'`).
+8. [ ] Tests: add stubs for `psutil`, `selenium.webdriver.chrome`, `selenium.webdriver.chrome.options`, `selenium.webdriver.chrome.service`, and `selenium.webdriver.support.wait` to `tests/_stubs.py`; add `tests/test_check_login.py` for `_wait_login_form_or_viewer` (fake driver and a patched `time`: the marker gives `"viewer"` with no wait; the form gives `"form"`; no sign gives `None` at the limit; 1 poll that raises does not stop the wait; if every poll raises, the helper raises), for `_fallback_logged_in_username` (the account name wins when it is not the first match, case ignored; with no account name in the page the result is the first valid name; no `"username":"` text gives `None`), and for `_extract_logged_in_username`; run `.venv/bin/python -m unittest discover -s tests -t .`.
+9. [ ] Local check: build the Linux binary in a new venv from the new requirements; expect about 56 MB, no pandas or numpy in the archive, idle memory about 73 MB in a throwaway container from the current image.
+10. [ ] Set `BOT_VERSION` to 1.226 in `bot-client/burnBot_version.py`, commit, and release A only when the user says "deploy".
+11. [ ] After the user updates the clients: after 3 days, read the run logs (`docs/run-log-review.md`); expect a Chrome start median under 2 s and a login check median about 16 s; compare the counts of `connection verification failed`, `chrome driver connected on 2nd attempt`, `check: login form detected`, and `refusing to switch accounts` for the 3 days before and the 3 days after, and tell the user if a count is clearly higher; check that the HTTP cache of 1 profile is under 300 MB (ask before any delete).
+12. [ ] Change 1 in `bot-client/Dockerfile.linux` (CRLF): Chrome `.deb` with `--no-install-recommends`; no `gnupg`, `novnc`, or `websockify` from apt; noVNC v1.6.0 upstream tarball with a sha256 check into `/usr/share/novnc`; `pip install --no-cache-dir --no-deps websockify==<pinned>`; delete the Chrome locales except `en-US.pak` (amd64 and arm64); purge `unzip`.
+13. [ ] websockify warning: in `_start_vnc_services` (`bot-client/burnBot.py:273`), set `clean_env['PYTHONWARNINGS'] = 'ignore'` after the 2 variables are removed.
+14. [ ] Item C: change "Nuitka" to "PyInstaller" in the comment at `bot-client/burnBot.py:270` and in the comment of `SLOWBURN_FROZEN` in `bot-client/Dockerfile.linux`; change no code.
+15. [ ] Change 5: onedir build in `bot-client/SlowBurnBot.linux.spec` (`exclude_binaries=True` and `COLLECT`); copy the folder to `/app/slowburnbot/` in `bot-client/Dockerfile.linux`; start `/app/slowburnbot/slowburnbot` in `bot-client/entrypoint.sh`; add a folder mode to `scripts/check_glibc.py`; copy the folder (`cp -r`) and check it in `.github/workflows/release-bot-client.yml`.
+16. [ ] Item A: in `bot-client/SlowBurnBot.linux.spec`, remove the entries under `selenium/webdriver/common/windows/` and `selenium/webdriver/common/macos/` from `a.datas` and `a.binaries` (confirm these paths in the build output first); do not change `bot-client/SlowBurnBot.spec` and `bot-client/SlowBurnBot.macos.spec`.
+17. [ ] Change 4 in `.github/workflows/release-bot-client.yml` and `bot-client/Dockerfile.linux`: `ARG CHROME_REFRESH` used in the apt step, set to the month (`YYYY-MM`) by the workflow; `docker/setup-buildx-action`, then `docker/build-push-action` with the registry cache tags `:buildcache-amd64` and `:buildcache-arm64` and `provenance: false`, in the `linux` and `linux-arm64` jobs; the prune step ignores `^(latest|buildcache-.*)$` and has `min-versions-to-keep: 25`.
+18. [ ] Local check of the new image against the current image: the same `fc-list` font list (stop and add the missing font package if not), the same WebGL vendor and renderer, Chrome, chromedriver, Xvfb, and websockify work, a noVNC connection shows the screen of Xvfb (not only HTTP 200 for `vnc.html`), the bot stops at the activation prompt, no `/tmp/_MEI*`, the folder has the Selenium Manager program for Linux only, `check_glibc.py` on the folder gives exit 0 with `--max 2.41` and exit 1 with `--max 2.30`, image about 1.58 GB.
+19. [ ] Test before release B: give the image of step 18 a local tag; agree with the user on the commands that start `slowburn-client02` from a local tag (`update-client.sh` pulls from GHCR); the user runs 1 session and watches it in noVNC (the login check and 1 action work, the TUI log shows `services ready` and no websockify warning); stop if the session fails.
+20. [ ] Update `docs/release-and-deploy.md` (onedir, the glibc check of a folder, the build cache, the Chrome refresh each month and the base image, the prune rule, the `Accept` header of the gate).
+21. [ ] Set `BOT_VERSION` to 1.227, commit, and release B only when the user says "deploy".
+22. [ ] After release B: check that the release script shows `image=True` and `arm64=True`, and that `docker buildx imagetools inspect` of `:latest` shows amd64 and arm64.
+23. [ ] The user updates `slowburn-client02` first and watches 1 session in noVNC, then updates clients 01, 03, and 04. Rollback if client02 fails: ask the user, then set the `image:` of client02 in `~/services/slowburn/compose.yml` to `:1.226` and run `update-client.sh` again.
+24. [ ] At the next release after B in the same month and with the same digest of `python:3.12-slim`: check that the build log shows `CACHED` for the apt step and that the apt layer has the same digest in both versions. A new month or a new base digest explains a build with no `CACHED`.
 
 ## Key files
 
+Line numbers are from the files before the changes of this plan.
+
 - `bot-client/Dockerfile.linux` (CRLF), `bot-client/entrypoint.sh`
-- `bot-client/SlowBurnBot.linux.spec`, `bot-client/SlowBurnBot.spec` (Windows, `upx=True`)
+- `bot-client/SlowBurnBot.linux.spec`, `bot-client/SlowBurnBot.spec` (Windows, `upx=True`), `bot-client/SlowBurnBot.macos.spec`
 - `.github/workflows/release-bot-client.yml` (`linux`, `linux-arm64`, `linux-manifest` jobs)
 - `scripts/check_glibc.py`
 - `app/services/github_actions.py:64` (the `Accept` header of `ghcr_image_has_tag`)
 - `bot-client/burnBot_imports.py:26`, `:29`, `:44`; `bot-client/requirements.txt`
 - `bot-client/burnBot_accountSession_setup.py:11`, `:1156` (`setup_chrome_options`), `:1893` (`time.sleep(8)`), `:1896` (the verification block), `:1938` (`time.sleep(2)`)
-- `bot-client/burnBot_login.py:955` (`check_login`), `:999` (the 12 s wait), `:328` (`_extract_logged_in_username`)
-- `bot-client/burnBot.py:258` (`_start_vnc_services`), `:273` (`clean_env`), `:549` (the call after the activation), `bot-client/burnBot_config.py:61` (`get_project_dir`)
+- `bot-client/burnBot_login.py:955` (`check_login`), `:999` (the 12 s wait), `:1019` (the username fallback), `:328` (`_extract_logged_in_username`), `:1571` (the caller), `:1672` (the guard against a different user)
+- `bot-client/burnBot.py:258` (`_start_vnc_services`), `:270` (the old comment), `:273` (`clean_env`), `:549` (the call after the activation), `bot-client/burnBot_config.py:61` (`get_project_dir`)
 - `tests/_stubs.py`, `tests/test_check_login.py` (new)
 - `~/services/slowburn/compose.yml`, `~/services/slowburn/update-client.sh`
