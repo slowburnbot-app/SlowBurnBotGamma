@@ -61,7 +61,11 @@ async def ghcr_image_has_tag(tag: str) -> bool:
                 f"https://ghcr.io/v2/{image}/manifests/{tag}",
                 headers={
                     "Authorization": f"Bearer {registry_token}",
-                    "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+                    "Accept": (
+                        "application/vnd.oci.image.index.v1+json, "
+                        "application/vnd.oci.image.manifest.v1+json, "
+                        "application/vnd.docker.distribution.manifest.v2+json"
+                    ),
                 },
             )
             if manifest_resp.status_code == 200:

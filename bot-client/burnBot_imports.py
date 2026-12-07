@@ -23,10 +23,8 @@ import subprocess
 from datetime import date, datetime, timedelta
 
 # === Third-Party Libraries ===
-import pandas as pd
 import requests
 
-from pandas.core.algorithms import safe_sort
 from pprint import pprint
 
 # === Selenium and WebDriver Manager ===
@@ -41,7 +39,6 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.support.wait import WebDriverWait
 from selenium.common import exceptions
-from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.common.by import By
 
 # === burnBot Project Modules ===

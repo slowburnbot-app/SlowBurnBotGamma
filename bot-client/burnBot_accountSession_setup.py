@@ -8,7 +8,6 @@ import threading
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.chrome.options import Options as ChromeOptions
-from webdriver_manager.chrome import ChromeDriverManager
 from burnBot_config import CONFIG, resolve_path
 from burnBot_client_log import client_log_line
 from burnBot_run_log import debug_line
@@ -1243,6 +1242,11 @@ def setup_chrome_options(account, chrome_user_data_dir, debugging_port, chrome_b
         if arg not in [a for a in options.arguments]:
             options.add_argument(arg)
 
+    # Limit the HTTP cache of the profile to 256 MB (with no limit it grows to about 1.2 GB).
+    # A --disk-cache-size line in the INI add_argument wins.
+    if not any(a.startswith('--disk-cache-size') for a in options.arguments):
+        options.add_argument('--disk-cache-size=268435456')
+
     return options
 
 
@@ -1888,10 +1892,27 @@ def create_driver(account, account_idx=0):
             driver = driver_result[0]
             debug_line(f"- [{account}]: Chrome driver object created, verifying connection...")
             
-            # Give Chrome more time to fully initialize and load profile
+            # Wait until Chrome has a window and the blank tab is loaded (limit 8 s).
+            # An exception counts as "not ready"; the verification below owns the retry.
             debug_line(f"- [{account}]: Waiting for Chrome to fully initialize and load profile...")
-            time.sleep(8)  # Increased wait time for profile to load
-            
+            _ready_start = time.monotonic()
+            _ready_deadline = _ready_start + 8.0
+            _chrome_ready = False
+            while True:
+                try:
+                    if driver.window_handles and driver.execute_script("return document.readyState") == "complete":
+                        _chrome_ready = True
+                        break
+                except Exception:
+                    pass
+                if time.monotonic() >= _ready_deadline:
+                    break
+                time.sleep(0.25)
+            debug_line(
+                f"- [{account}]: Chrome ready wait {time.monotonic() - _ready_start:.2f}s "
+                f"({'ready' if _chrome_ready else 'limit reached'})"
+            )
+
             # Verify driver is actually connected by checking window_handles
             try:
                 windows = driver.window_handles

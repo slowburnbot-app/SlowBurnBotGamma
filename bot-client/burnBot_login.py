@@ -952,6 +952,39 @@ def check_phone_verification(driver):
         return False, None
 
 
+_LOGIN_STATE_SCRIPT = (
+    "return document.getElementsByName('username').length ? 'form' : "
+    "(document.documentElement.outerHTML.indexOf(arguments[0]) !== -1 ? 'viewer' : null);"
+)
+_VIEWER_MARKER = '"xdt_viewer":{"user":{"username":"'
+
+
+def _wait_login_form_or_viewer(driver, timeout=12.0, poll=0.5):
+    """Wait for a sign of the login state on the page.
+
+    Returns "form" when the page has a username field, "viewer" when the page has the
+    xdt_viewer username JSON, or None when the time limit ends with no sign. A poll that
+    raises counts as no sign. If every poll raised, the last exception is raised again.
+    """
+    deadline = time.monotonic() + timeout
+    last_error = None
+    poll_ok = False
+    while True:
+        try:
+            result = driver.execute_script(_LOGIN_STATE_SCRIPT, _VIEWER_MARKER)
+            poll_ok = True
+            if result in ("form", "viewer"):
+                return result
+        except Exception as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(poll)
+    if not poll_ok and last_error is not None:
+        raise last_error
+    return None
+
+
 def check_login(driver, account=None):
     _acct = account or "login"
     moduleErrorsLog = ""
@@ -996,7 +1029,7 @@ def check_login(driver, account=None):
             press_escape_to_dismiss_overlays(
                 driver, presses=1, pause=0.35, context_label="check_login_pre_username", os_esc_before=False
             )
-            WebDriverWait(driver, 12).until(EC.presence_of_element_located((By.NAME, "username")))
+            _wait_login_form_or_viewer(driver)
             login_fields = driver.find_elements(By.NAME, "username")
             if login_fields:
                 print(client_log_line(_acct, "login", "check: login form detected"))
