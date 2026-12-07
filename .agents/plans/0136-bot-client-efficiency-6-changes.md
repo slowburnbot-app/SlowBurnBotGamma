@@ -31,8 +31,9 @@ Linux Docker image. Do the 6 changes of the efficiency review of 2026-12-06:
   run 47873335347 (windows, macos, linux, linux-arm64, linux-manifest: all success). The server
   moved `current_bot_version` to 1.226. `:latest` and `:1.226` are the same index (amd64 and
   arm64, Docker manifest types). Railway: backend and frontend deploys of `d5c400c` are
-  `SUCCESS`. The clients get 1.226 only when the user runs `~/services/slowburn/update-client.sh`;
-  the 3 days of step 11 start on the day of that update.
+  `SUCCESS`. The user updated clients 01 to 04 with `update-client.sh` on 2026-12-07 (the
+  `bot.version` label of each container is 1.226). Step 11 compares 2026-12-04 to 2026-12-06
+  (before) with 2026-12-08 to 2026-12-10 (after); it is due on 2026-12-10 or later.
 - Steps 12 to 18 and 20 are done (2026-12-07), not committed (the user chose to write release B
   now; see Decisions). The files of release B: `bot-client/Dockerfile.linux`,
   `bot-client/entrypoint.sh`, `bot-client/SlowBurnBot.linux.spec`, `bot-client/burnBot.py`,
