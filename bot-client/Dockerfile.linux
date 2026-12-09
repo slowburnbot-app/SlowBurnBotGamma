@@ -6,6 +6,10 @@ ARG TARGETARCH
 # amd64: Google Chrome plus the matching chromedriver (so Selenium Manager never downloads one
 # at launch; that download timed out on slow exit nodes). arm64: Google publishes no arm64 Chrome, so use Debian's
 # chromium + chromium-driver and link it at the path the bot expects.
+# chromedriver: the exact Chrome version first. Google can ship a stable .deb before Chrome for
+# Testing has its driver (2026-12-09: .deb 159.0.8154.58, driver only for .59; the v1.227 image
+# failed). Then use the newest driver of the same build (LATEST_RELEASE_<major.minor.build>):
+# chromedriver needs only the same major version.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     wget ca-certificates gnupg tzdata unzip \
     libglib2.0-0 libnss3 libx11-6 libxext6 \
@@ -20,7 +24,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
          && apt-get install -y ./google-chrome-stable_current_amd64.deb \
          && rm google-chrome-stable_current_amd64.deb \
          && CHROME_VER="$(google-chrome --version | awk '{print $3}')" \
-         && wget -q -O /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VER}/linux64/chromedriver-linux64.zip" \
+         && { wget -q -O /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VER}/linux64/chromedriver-linux64.zip" \
+              || { DRIVER_VER="$(wget -q -O - "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_${CHROME_VER%.*}")" \
+                   && echo "chromedriver ${CHROME_VER} not published; using ${DRIVER_VER}" \
+                   && wget -q -O /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${DRIVER_VER}/linux64/chromedriver-linux64.zip"; }; } \
          && unzip -j -q /tmp/chromedriver.zip chromedriver-linux64/chromedriver -d /usr/bin \
          && chmod +x /usr/bin/chromedriver \
          && rm /tmp/chromedriver.zip; \
