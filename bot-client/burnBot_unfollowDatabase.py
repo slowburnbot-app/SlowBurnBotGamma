@@ -6,6 +6,7 @@ from burnBot_human import hsleep, htype, hclick, hhover, hscroll
 from burnBot_utils import process_exception
 from burnBot_client_log import client_log_line
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 from datetime import date, datetime, timedelta
 import random
 import time
@@ -176,6 +177,7 @@ def do_unfollow_database(driver, account, target_count, apiClient, account_id, u
             hsleep(2, 4)
         except Exception as e:
             _p(client_log_line(account, _log_scope, f"{_lbl}ERROR: Could not open following dialog"))
+            guard.report_trouble("could not open the following dialog")
             driver.close()
             driver.switch_to.window(main_window)
             return 0, f"Could not open following dialog: {e}", ""

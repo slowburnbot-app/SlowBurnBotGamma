@@ -1,6 +1,7 @@
 """Schemas for exe-facing bot endpoints."""
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +34,14 @@ class ActivityLogCreate(BaseModel):
     action: str | None = None
     status: str | None = None
     details: str | None = None
+
+
+class AccountDisableCreate(BaseModel):
+    """The exe stopped a session on a lock, challenge, disabled or logged-out page
+    (bot-client/burnBot_sessionGuard.py). Only these kinds may disable an account."""
+    account_id: uuid.UUID
+    kind: Literal["locked", "challenge", "disabled", "logged_out"]
+    reason: str = Field(default="", max_length=500)
 
 
 class EntitlementRead(BaseModel):

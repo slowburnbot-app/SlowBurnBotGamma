@@ -12,6 +12,7 @@ from burnBot_accountSession_setup import is_bot_debug_enabled
 from burnBot_client_log import client_log_line
 from burnBot_run_log import capture_failure_context, report_failure, debug_line
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 import random
 import time
 from urllib.parse import quote
@@ -667,6 +668,7 @@ def do_like_posts_topic(driver, account, target_count, apiClient=None, account_i
                         f"like[topics]: [error] search unavailable — aborted after "
                         f"{_MAX_CONSEC_SEARCH_FAILURES} consecutive topic failures\n"
                     )
+                    guard.report_trouble(f"search failed for {_MAX_CONSEC_SEARCH_FAILURES} topics in a row")
                     break
                 continue
             consec_search_failures = 0

@@ -33,6 +33,7 @@ Known causes:
 - Look for `action limit:` lines and `action-limit/*` failure records (see `docs/bot-client-design.md`).
 - "no likes dialog", reel URLs, a seed that fails on every post, and a stuck `seed pool low (5/10)` have known causes in `docs/bot-client-design.md` ("Instagram DOM facts").
 - `follow[suggested]` "no suggested users found" was expected for marketalleygin until 2026-11 (Instagram had no suggestions for that account). In 11 sessions on 2026-11-16 to 2026-11-19 explore found candidates again, so the message is a finding now.
+- A session where login passes (`check try=1/2 → ok=True`) and then every page action fails (no Similar panel, "Could not open following dialog", 0 articles in the feed) is a locked or challenged account. First seen 2026-12-09 (theburleybar): Instagram's lock email ("Action Required: Your Instagram Account Has Been Locked", in the mailbox of the account's contact address) came at the same second as the status check, so the lock came before the first action. Compare the email time with the session start. From v1.227 the session stops and a `session-trouble/*` failure record holds the page text. A lock-type stop also disables the account: look for an `activity_logs` row with kind `auto_disable` (`scripts/fetch_run_logs.py` does not fetch this kind; use `scripts/prod_query.py`).
 - In a log of v1.189 or older, `(no-card, page-private)` skips are unverified.
 
 ## A client that stopped for all accounts

@@ -17,6 +17,7 @@ from burnBot_followFilter import load_known_handles, screen_candidate
 from burnBot_seeds import load_seed_pool, order_seeds, maybe_discover_seeds, SeedBook
 import burnBot_status as status_store
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 
 _p = _builtins.print  # set per-call by do_follow_group; safe because sessions run sequentially
 
@@ -687,6 +688,7 @@ def do_follow_group(driver, account, target_count, apiClient, account_id, group_
             msg = f"[error] {book.consecutive_failures} targets in a row failed to open - stopped (session problem?)"
             _p(client_log_line(account, _scope, f"{_lbl}{msg}"))
             module_errors_log += f"{_warn_lbl}: {msg}\n"
+            guard.report_trouble(f"{book.consecutive_failures} targets in a row failed to open")
 
         if followed_count >= target_count:
             _p(client_log_line(account, _scope, f"{_done_lbl}-Completed[{followed_count}/{target_count}]"))

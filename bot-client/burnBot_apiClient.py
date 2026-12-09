@@ -512,6 +512,18 @@ class ApiClient:
             _log_api_err(e, "Failed to report status page check")
             return None
 
+    def disable_account(self, account_id, kind, reason=""):
+        """Ask the backend to disable the account after a lock, challenge,
+        disabled or logged-out stop (burnBot_sessionGuard). Returns True when the
+        backend disabled it, False on failure (never raises)."""
+        payload = {"account_id": str(account_id), "kind": kind, "reason": (reason or "")[:500]}
+        try:
+            self._request("POST", "/bot/account-disable", json=payload)
+            return True
+        except Exception as e:
+            _log_api_err(e, "Failed to disable account")
+            return False
+
     # ------------------------------------------------------------------
     # Follow targets
     # ------------------------------------------------------------------

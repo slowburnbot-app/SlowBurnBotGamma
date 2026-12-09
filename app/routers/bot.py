@@ -41,6 +41,7 @@ from app.schemas.action_limit import (
     StatusPageCheckResult,
 )
 from app.schemas.bot import (
+    AccountDisableCreate,
     ActivityLogCreate,
     BotSettingsRead,
     BotUserConfigRead,
@@ -384,6 +385,26 @@ async def post_status_page_check(
     return StatusPageCheckResult(
         released=[ReleasedLimit(action=r.action, until=r.until) for r in released]
     )
+
+
+@router.post("/account-disable")
+async def post_account_disable(
+    body: AccountDisableCreate,
+    user: User = Depends(current_active_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The exe found the account locked (or challenged, disabled, logged out) and
+    stopped the session. Disable the account so no later session runs on it; the
+    owner enables it again on the dashboard after the security step. No
+    subscription check: a disable only stops activity."""
+    account = await _assert_account_owned(body.account_id, user, session)
+    account.enabled = False
+    session.add(ActivityLog(
+        account_id=account.id, user_id=user.id, kind="auto_disable",
+        action="session-trouble", status=body.kind, details=body.reason or None,
+    ))
+    await session.commit()
+    return {"enabled": False}
 
 
 @router.post("/session-log", status_code=status.HTTP_201_CREATED)

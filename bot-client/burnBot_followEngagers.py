@@ -42,6 +42,7 @@ import burnBot_likePostsTopic as _lpt
 from burnBot_likePostsTopic import _open_topic_search_results
 import burnBot_status as status_store
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 
 _p = _builtins.print  # set per-call by do_follow_engagers; safe because sessions run sequentially
 
@@ -487,6 +488,9 @@ def do_follow_engagers(driver, account, target_count, apiClient, account_id, mod
                 book.ok(seed_entry, _saturation_pct(seed_known, seed_filtered, seed_followed))
 
         book.flush()
+        # After the loop, so a trip on the last seed counts too (same as follow_group).
+        if mode != "topics" and book.tripped():
+            guard.report_trouble(f"{book.consecutive_failures} seeds in a row failed to open")
 
         if followed_count < target_count:
             _p(client_log_line(account, _scope, f"{_lbl}Incomplete[{followed_count}/{target_count}]"))

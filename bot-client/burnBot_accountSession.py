@@ -18,6 +18,7 @@ from burnBot_client_log import client_log_line, action_target_label, summarize_i
 from burnBot_run_log import set_session_context, clear_session_context, capture_failure_context, report_failure, flush_session_log, debug_line
 import burnBot_status as status_store
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 
 # Global dictionary to store driver instances
 drivers = {}
@@ -324,6 +325,7 @@ def _accountSession_inner(account, account_id, idx, threads_active, stop_flag, a
                     # action slots skip; the once-a-day Account Status read
                     # lets the server shorten a repeat cooldown.
                     limit.begin_session(account, account_id, apiClient, settings.get("action_limits"), _print=_print)
+                    guard.begin_session(account, account_id)
                     if limit.status_check_due(settings.get("status_page_checked_at")):
                         try:
                             limit.check_status_page(driver, account, account_id, apiClient, _print=_print)
@@ -504,6 +506,14 @@ def _accountSession_inner(account, account_id, idx, threads_active, stop_flag, a
                         # against the wrong action_slots entry.
                         action_counts[_slot_num - 1] = _count
 
+                        # Session trouble catch: a module reported a page that did not
+                        # load as needed. Probe Instagram; stop the session on a lock,
+                        # challenge, logout, or a second slot with trouble.
+                        _stop, _stop_msg = guard.check(driver, account, account_id, apiClient, _slot_num, _print=_print)
+                        if _stop:
+                            moduleErrorsLog = _stop_msg + moduleErrorsLog  # first: summarize_issue_log shows line 1
+                            break
+
                         # Random action between slots
                         _remaining = _action_slots_tuples[_slot_idx + 1:]
                         if any(_rem_en and _rem_ty for _, _rem_en, _rem_ty, _, _, _ in _remaining):
@@ -524,6 +534,7 @@ def _accountSession_inner(account, account_id, idx, threads_active, stop_flag, a
                     max_runs = scheduleMax
                     moduleWarningsLog += limit.drain_warnings()
                     limit.end_session()
+                    guard.end_session()
                     try:
                         run_seq = apiClient.get_run_count(account_id) + 1
                         apiClient.log_session_run(
@@ -608,6 +619,7 @@ def _accountSession_inner(account, account_id, idx, threads_active, stop_flag, a
                 flush_session_log(account_id)
                 clear_session_context()
                 limit.end_session()
+                guard.end_session()
 
         else:
             # IDLE STATE

@@ -133,6 +133,53 @@ def send_login_failure_alert(account, error_message, run_count=0, max_runs=0, ap
         _print(client_log_line(account, "notify", f"Failed to send login failure alert: {e}"))
 
 
+def send_session_trouble_alert(account, kind, why, reason, auto_disabled=False, apiClient=None, account_id=None, _print=None):
+    """Alert that a session stopped early because Instagram pages did not load as
+    needed (a lock, a challenge, a logout, or repeated page trouble). Uses the
+    Login/Error channel, like a login failure."""
+    if _print is None:
+        _print = builtins.print
+    try:
+        user_config = apiClient.get_user_config() if apiClient else None
+        if not user_config or not user_config.get('notices_login', True):
+            return
+
+        notice_type = (user_config.get('login_notices_type') or user_config.get('notices_type') or 'none').strip().lower()
+        notice_email = user_config.get('login_notify_email') or user_config.get('notify_email') or ''
+        notice_phone = user_config.get('login_notify_phone') or user_config.get('notify_phone') or ''
+
+        if notice_type == 'none':
+            return
+
+        if kind in ("locked", "challenge", "disabled", "logged_out") and auto_disabled:
+            next_step = (
+                "The bot disabled this account. Open the account in Instagram and finish any "
+                "security step. Then enable the account again on the dashboard."
+            )
+        elif kind in ("locked", "challenge", "disabled", "logged_out"):
+            next_step = (
+                "The bot could not disable this account, so it starts again at the next scheduled "
+                "session. Disable the account on the dashboard now. Open the account in Instagram, "
+                "finish any security step, and then enable it again."
+            )
+        else:
+            next_step = "Check the account in Instagram. Look at the run log for the pages that failed."
+        formatted_message = (
+            f"Session stopped early\n\n"
+            f"Account: {account}\n{why}.\nProblems: {reason}\n\n"
+            f"The bot did not run the remaining actions of this session. {next_step}"
+        )
+        sms_summary = f"{account} - SESSION STOPPED\n{why}"
+        if auto_disabled:
+            sms_summary += "\nAccount disabled"
+        elif kind in ("locked", "challenge", "disabled", "logged_out"):
+            sms_summary += "\nDisable it on the dashboard"
+        subject = f"SlowBurnBot Session Stopped - {account}"
+        _dispatch(account, notice_type, notice_email, notice_phone, subject, formatted_message, sms_summary, apiClient, account_id=account_id, _print=_print)
+    except Exception as e:
+        _print(client_log_line(account, "notify", f"Failed to send session trouble alert: {e}"))
+
+
 def send_action_limit_alert(account, action, tier, reason, until=None, strike=None, apiClient=None, account_id=None, _print=None):
     """Alert that Instagram limited an action (like/follow/unfollow) on this
     account. Uses the Login/Error notification channel — a limit is an

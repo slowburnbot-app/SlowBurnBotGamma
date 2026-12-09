@@ -10,6 +10,7 @@ from burnBot_client_log import client_log_line
 from burnBot_run_log import debug_line, report_failure, capture_failure_context
 from burnBot_likePostsTopic import _normalize_post_path, _MAX_LIKE_DIAG_REPORTS
 import burnBot_actionLimit as limit
+import burnBot_sessionGuard as guard
 import random
 import time
 import burnBot_status as status_store
@@ -616,6 +617,8 @@ def do_like_posts_home(driver, account, target_count, apiClient=None, account_id
                 no_progress_passes += 1
                 if no_progress_passes >= _HOME_MAX_NO_PROGRESS_PASSES:
                     _p(client_log_line(account, _scope, f"{_lbl}Incomplete[{likes_performed}/{target_count}]"))
+                    if likes_performed == 0 and not stall_handle:
+                        guard.report_trouble("home feed shows no posts")
                     moduleWarningsLog += (
                         f"like[homepage]: [warning] feed stalled"
                         f"{f' on [@{stall_handle}]' if stall_handle else ''} after "
