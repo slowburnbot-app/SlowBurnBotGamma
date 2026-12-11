@@ -63,6 +63,13 @@ How the website, the backend, and the bot client go live. Moved from memory note
 - Banner shows a wrong version: read `SystemConfig.current_bot_version`. If it is old, run the release script or `POST /admin/sync-bot-version`.
 - Footer `APP_VERSION` looks old: the frontend did not redeploy.
 
+## Test a local image on a client before a release
+
+- `update-client.sh` always pulls from GHCR, and `compose.yml` has `pull_policy: always`, so neither starts a local tag. Build the image (the onedir folder from a throwaway `python:3.12-slim` container, then `docker build -f bot-client/Dockerfile.linux --build-arg BOT_VERSION=<ver> --build-arg CHROME_REFRESH=<YYYY-MM>` with the context layout of the workflow: `slowburnbot/` and `entrypoint.sh`). Then use a compose override file with `image: <local tag>` and `pull_policy: never` for the client, and the same steps as `update-client.sh` without the pull (`docker compose -f compose.yml -f <override> create --force-recreate <svc>`, start the sidecar, `docker start -ai <svc>`). The user runs it in the Herdr pane of the client.
+- The TUI header shows `version[x][ahead]` while the client is newer than `current_bot_version`. It is a label only. It turns to `current` after the release.
+- The local image is not the CI image (the CI Python has larger libraries). After the release, update the test client with `update-client.sh` and watch 1 session with the GHCR image. Check the `Config.Image` of the container: it must show the `ghcr.io/...` name.
+- A second build in the same month with the same `python:3.12-slim` digest shows `CACHED` for the apt and noVNC steps in the `linux` and `linux-arm64` jobs (checked 2026-12-11, v1.230).
+
 ## macOS client (bot v1.197)
 
 - Bare console binary, not a `.app` bundle, so the INI, profiles, and `runs.json` stay next to the executable as on Windows. Bucket keys `releases/macos/SlowBurnBot-<ver>` and `-latest` (no extension). Download name `SlowBurnBot-clientN`.
