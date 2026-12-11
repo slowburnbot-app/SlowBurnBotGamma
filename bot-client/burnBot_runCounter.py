@@ -3,6 +3,7 @@
 
 import json
 import os
+import random
 from datetime import datetime
 
 
@@ -131,8 +132,56 @@ class RunCounter:
             'last_run_iso': existing.get('last_run_iso'),
             'last_action': existing.get('last_action'),
             'next_run_iso': run_time.isoformat(timespec='seconds') if run_time else None,
+            'roll': existing.get('roll'),
         }
         self._save_data()
+
+    def get_or_roll_daily(self, account, max_base, max_rng, delay_random, rng=random):
+        """
+        Return today's random offsets for an account: (max_offset, start_offset).
+
+        The roll is saved with the run count, so a client restart on the same day gets the
+        same daily maximum and the same start offset. Without this, each start rolled a new
+        maximum, and an account that was at its maximum could run again (2026-12-11).
+        The saved roll is used only if it was made with the same max_base and max_rng
+        (a change of these settings rolls again). A new day has no entry, so it rolls again.
+
+        Args:
+            account: Account username
+            max_base: max_runs_per_day of the settings
+            max_rng: max_runs_random_per_day of the settings (the offset is 1..max_rng)
+            delay_random: delay_random_minutes of the settings (the start offset is 0..this)
+            rng: object with uniform() and randint() (a test passes a fake)
+
+        Returns:
+            tuple: (max_offset int, start_offset float)
+        """
+        today = datetime.now().strftime('%Y-%m-%d')
+        max_base = int(max_base or 0)
+        max_rng = int(max_rng or 0)
+        entry = self.data.get(account, {})
+        if entry.get('date') != today:
+            entry = {}
+        roll = entry.get('roll')
+        if isinstance(roll, dict) and roll.get('base') == max_base and roll.get('rng') == max_rng:
+            try:
+                return int(roll['max_offset']), float(roll['start_offset'])
+            except (KeyError, TypeError, ValueError):
+                pass  # a broken roll: roll again below
+
+        start_offset = rng.uniform(0, delay_random) if delay_random and delay_random > 0 else 0
+        max_offset = rng.randint(1, max_rng) if max_rng > 0 else 0
+        self.data[account] = {
+            'date': today,
+            'count': int(entry.get('count', 0) or 0),
+            'last_run_iso': entry.get('last_run_iso'),
+            'last_action': entry.get('last_action'),
+            'next_run_iso': entry.get('next_run_iso'),
+            'roll': {'base': max_base, 'rng': max_rng,
+                     'max_offset': max_offset, 'start_offset': start_offset},
+        }
+        self._save_data()
+        return max_offset, start_offset
 
     def get_last_action(self, account):
         """Return the persisted last_action string for account today, or None."""
@@ -161,10 +210,12 @@ class RunCounter:
         existing_count = 0
         existing_action = None
         existing_next_run = None
+        existing_roll = None
         if account in self.data and self.data.get(account, {}).get('date') == today:
             existing_count = int(self.data.get(account, {}).get('count', 0) or 0)
             existing_action = self.data.get(account, {}).get('last_action')
             existing_next_run = self.data.get(account, {}).get('next_run_iso')
+            existing_roll = self.data.get(account, {}).get('roll')
 
         self.data[account] = {
             'date': today,
@@ -172,6 +223,7 @@ class RunCounter:
             'last_run_iso': run_time.isoformat(timespec='seconds'),
             'last_action': last_action if last_action is not None else existing_action,
             'next_run_iso': existing_next_run,
+            'roll': existing_roll,
         }
         self._save_data()
     

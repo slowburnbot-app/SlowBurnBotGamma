@@ -798,14 +798,14 @@ try:
                 # Calculate daily random offsets (start time and max runs)
                 today_date = current_time.date()
                 if schedule.get('last_offset_date') != today_date:
-                    random_start_offset = 0
-                    if isinstance(delay_config, dict) and delay_config.get('random', 0) > 0:
-                        random_start_offset = random.uniform(0, delay_config['random'])
-                    schedule['start_random_offset'] = random_start_offset
-
                     max_base = schedule.get('max_base', schedule.get('max', 0)) or 0
                     max_rng = schedule.get('max_random', 0) or 0
-                    max_offset = random.randint(1, max_rng) if max_rng > 0 else 0
+                    _delay_rnd = delay_config.get('random', 0) if isinstance(delay_config, dict) else 0
+                    # The roll of the day is saved in burnBot_runs.json: a client restart
+                    # on the same day keeps the same daily maximum and start offset.
+                    max_offset, random_start_offset = run_counter.get_or_roll_daily(
+                        account_name, max_base, max_rng, _delay_rnd)
+                    schedule['start_random_offset'] = random_start_offset
                     schedule['max_random_offset'] = max_offset
                     schedule['max'] = (max_base + max_offset) if max_base > 0 else 0
 
