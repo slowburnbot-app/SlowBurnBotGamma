@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Fail when a PyInstaller onefile binary needs a newer glibc than the runtime image has.
+"""Fail when a PyInstaller build needs a newer glibc than the runtime image has.
 
-Usage:  python scripts/check_glibc.py <binary> --max <X.Y>
-        (needs PyInstaller: the release job installs it)
+Usage:  python scripts/check_glibc.py <binary or folder> --max <X.Y>
+        (a onefile binary needs PyInstaller: the release job installs it;
+        a onedir folder needs no PyInstaller)
 
 Why: PyInstaller binds the bundled libraries to the glibc of the build host. v1.220 was
 built on a runner with glibc 2.42, the runtime image has 2.41, and the container stopped at
@@ -10,13 +11,15 @@ start with "GLIBC_2.42 not found" while the release run was green (2026-11-20).
 
 How: the onefile bundle is compressed, so a text scan of the binary finds only the
 bootloader (GLIBC_2.14). Each bundled library is read from the archive instead, and the
-highest "GLIBC_X.Y" symbol version in it is taken.
+highest "GLIBC_X.Y" symbol version in it is taken. For a onedir folder, each ELF file in the
+folder (the libraries, the bootloader, and other programs) is read as it is.
 
 Exit 0: every library needs <= --max. Exit 1: a library needs more (each one is listed).
-Exit 2: the binary or the archive cannot be read, or the archive holds no library (a green
-result with nothing checked would be worse than a failure).
+Exit 2: the binary, the archive, or the folder cannot be read, or it holds no library (a
+green result with nothing checked would be worse than a failure).
 """
 import argparse
+import os
 import re
 import sys
 
@@ -54,14 +57,36 @@ def libraries(binary):
         yield "(bootloader)", fh.read(2_000_000)   # the ELF part in front of the archive
 
 
+def folder_libraries(folder):
+    """Yield (path, bytes) of every ELF file in a onedir build folder. Links are skipped
+    (their targets are read once), and so is each file that is not ELF."""
+    found_library = False
+    for root, dirs, files in os.walk(folder):
+        dirs.sort()
+        for fname in sorted(files):
+            path = os.path.join(root, fname)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as fh:
+                data = fh.read()
+            if not data.startswith(b"\x7fELF"):
+                continue
+            if re.search(r"\.so(\.|$)", fname):
+                found_library = True
+            yield os.path.relpath(path, folder), data
+    if not found_library:
+        raise ValueError("no shared library in the folder")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("binary")
+    ap.add_argument("binary", help="a onefile binary, or the folder of a onedir build")
     ap.add_argument("--max", required=True, type=parse_version, help="glibc of the runtime image, e.g. 2.41")
     args = ap.parse_args(argv)
 
+    source = folder_libraries if os.path.isdir(args.binary) else libraries
     try:
-        results = [(name, highest(data)) for name, data in libraries(args.binary)]
+        results = [(name, highest(data)) for name, data in source(args.binary)]
     except Exception as exc:   # unreadable file, wrong PyInstaller version, empty archive
         print(f"check_glibc: cannot read {args.binary}: {exc}", file=sys.stderr)
         return 2

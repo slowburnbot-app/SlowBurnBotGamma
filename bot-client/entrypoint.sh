@@ -16,4 +16,5 @@ if [ -x /usr/bin/chromedriver ]; then
   export SLOWBURN_CHROMEDRIVER=/usr/bin/chromedriver
 fi
 
-exec ./slowburnbot "$@"
+# Onedir build: the program is in its own folder (see Dockerfile.linux).
+exec /app/slowburnbot/slowburnbot "$@"

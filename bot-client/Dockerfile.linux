@@ -2,6 +2,11 @@ FROM python:3.12-slim
 
 # Set by BuildKit to the architecture of the build (amd64 or arm64).
 ARG TARGETARCH
+# The month of the build (YYYY-MM), set by the release workflow. The release keeps the Chrome
+# layer below in a registry build cache, so a release with only a bot change downloads no new
+# Chrome. A new month builds the layer again (a new Chrome once a month), and so does a new
+# digest of python:3.12-slim.
+ARG CHROME_REFRESH=none
 
 # amd64: Google Chrome plus the matching chromedriver (so Selenium Manager never downloads one
 # at launch; that download timed out on slow exit nodes). arm64: Google publishes no arm64 Chrome, so use Debian's
@@ -10,18 +15,25 @@ ARG TARGETARCH
 # Testing has its driver (2026-12-09: .deb 159.0.8154.58, driver only for .59; the v1.227 image
 # failed). Then use the newest driver of the same build (LATEST_RELEASE_<major.minor.build>):
 # chromedriver needs only the same major version.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    wget ca-certificates gnupg tzdata unzip \
+# The Chrome .deb also installs with --no-install-recommends (its recommends pull cpp, perl,
+# and more). Only the en-US locale of Chrome stays: the bot starts Chrome with --lang=en-US.
+# amd64 only: fonts-liberation-sans-narrow was a recommend of fonts-liberation (a dependency of
+# the Chrome .deb). It keeps the font list of the images before 1.229, so the fonts that a page
+# can see do not change. arm64 never had fonts-liberation, so it gets no font package here.
+RUN echo "Chrome refresh: ${CHROME_REFRESH}" \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    wget ca-certificates tzdata unzip \
     libglib2.0-0 libnss3 libx11-6 libxext6 \
     libxrender1 libxi6 libxtst6 libatk1.0-0 \
     libgtk-3-0 libasound2 \
-    xvfb x11vnc novnc websockify \
+    xvfb x11vnc \
     && if [ "${TARGETARCH}" = "arm64" ]; then \
          apt-get install -y --no-install-recommends chromium chromium-driver \
-         && ln -s /usr/bin/chromium /usr/bin/google-chrome; \
+         && ln -s /usr/bin/chromium /usr/bin/google-chrome \
+         && { [ ! -d /usr/lib/chromium/locales ] || find /usr/lib/chromium/locales -name '*.pak' ! -name 'en-US.pak' -delete; }; \
        else \
          wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
-         && apt-get install -y ./google-chrome-stable_current_amd64.deb \
+         && apt-get install -y --no-install-recommends ./google-chrome-stable_current_amd64.deb fonts-liberation-sans-narrow \
          && rm google-chrome-stable_current_amd64.deb \
          && CHROME_VER="$(google-chrome --version | awk '{print $3}')" \
          && { wget -q -O /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VER}/linux64/chromedriver-linux64.zip" \
@@ -30,20 +42,37 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
                    && wget -q -O /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${DRIVER_VER}/linux64/chromedriver-linux64.zip"; }; } \
          && unzip -j -q /tmp/chromedriver.zip chromedriver-linux64/chromedriver -d /usr/bin \
          && chmod +x /usr/bin/chromedriver \
-         && rm /tmp/chromedriver.zip; \
+         && rm /tmp/chromedriver.zip \
+         && find /opt/google/chrome/locales -name '*.pak' ! -name 'en-US.pak' -delete; \
        fi \
+    && apt-get purge -y unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# noVNC from the upstream release (the Debian novnc package pulls Node.js), and websockify from
+# PyPI on the Python of the image (the Debian package pulls a second Python and numpy).
+# websockify runs without its optional numpy; the bot hides the warning (PYTHONWARNINGS).
+ARG NOVNC_VERSION=1.6.0
+ARG NOVNC_SHA256=5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa
+ARG WEBSOCKIFY_VERSION=0.13.0
+RUN wget -q -O /tmp/novnc.tar.gz "https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz" \
+    && echo "${NOVNC_SHA256}  /tmp/novnc.tar.gz" | sha256sum -c - \
+    && mkdir -p /usr/share/novnc \
+    && tar -xzf /tmp/novnc.tar.gz -C /usr/share/novnc --strip-components=1 \
+    && rm /tmp/novnc.tar.gz \
+    && pip install --no-cache-dir --no-deps --root-user-action=ignore "websockify==${WEBSOCKIFY_VERSION}"
 
 ARG BOT_VERSION=unknown
 LABEL bot.version=${BOT_VERSION}
 
 WORKDIR /app
-COPY slowburnbot .
-RUN chmod +x slowburnbot
+# Onedir build: the folder holds the program and its _internal folder, so no start unpacks
+# a bundle into /tmp.
+COPY slowburnbot /app/slowburnbot/
+RUN chmod +x /app/slowburnbot/slowburnbot
 
 ENV PYTHONUNBUFFERED=1
 ENV COLORTERM=truecolor
-# Signals baked-config mode (equivalent to PyInstaller's sys.frozen) for Nuitka builds
+# Signals baked-config mode (equivalent to PyInstaller's sys.frozen) for PyInstaller builds
 ENV SLOWBURN_FROZEN=1
 # Force keyrings.alt plaintext backend — no desktop keyring daemon in container
 ENV PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring

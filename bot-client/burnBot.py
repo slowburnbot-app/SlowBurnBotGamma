@@ -267,12 +267,15 @@ def _start_vnc_services(pin=''):
     _vnc_services_started = True
     import subprocess
 
-    # Nuitka sets LD_LIBRARY_PATH to its extracted temp dir. Subprocesses inherit
+    # PyInstaller sets LD_LIBRARY_PATH to its extracted temp dir. Subprocesses inherit
     # this and pick up the frozen libcrypto/libssl instead of system ones, causing
     # websockify (and potentially x11vnc) to crash on import. Strip them here.
     clean_env = os.environ.copy()
     for _var in ('LD_LIBRARY_PATH', 'LD_PRELOAD'):
         clean_env.pop(_var, None)
+    # websockify runs without its optional numpy and warns about it at each start;
+    # keep that warning out of the TUI log.
+    clean_env['PYTHONWARNINGS'] = 'ignore'
 
     _start_announced = threading.Event()
 

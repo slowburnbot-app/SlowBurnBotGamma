@@ -34,24 +34,39 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# The Linux image runs only the Linux Selenium Manager program: leave out the Windows and
+# macOS programs (about 12 MB).
+_OTHER_OS_PREFIXES = ("selenium/webdriver/common/windows/", "selenium/webdriver/common/macos/")
+a.binaries = [e for e in a.binaries if not e[0].replace("\\", "/").startswith(_OTHER_OS_PREFIXES)]
+a.datas = [e for e in a.datas if not e[0].replace("\\", "/").startswith(_OTHER_OS_PREFIXES)]
+
 pyz = PYZ(a.pure)
 
+# Onedir build: the Docker image holds the folder, so no start unpacks the bundle into /tmp.
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="slowburnbot",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    runtime_tmpdir=None,
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="slowburnbot",
 )
