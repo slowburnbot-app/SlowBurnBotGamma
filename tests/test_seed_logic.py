@@ -258,10 +258,139 @@ class DiscoveryCardVerdict(unittest.TestCase):
         self.assertFalse(seed_card_verdict({"private": False, "posts": 1})[0])
 
     def test_public_account_passes(self):
-        self.assertTrue(seed_card_verdict({"private": False, "posts": 120})[0])
+        self.assertTrue(seed_card_verdict({"private": False, "posts": 120, "followers": 2843})[0])
 
-    def test_missing_card_passes(self):
-        self.assertEqual(seed_card_verdict(None), (True, "no-card"))
+    def test_missing_card_is_rejected(self):
+        self.assertEqual(seed_card_verdict(None), (False, "no-card"))
+
+    def test_unreadable_follower_count_is_rejected(self):
+        self.assertEqual(seed_card_verdict({"private": False, "posts": 120, "followers": None}),
+                         (False, "no follower count"))
+
+    def test_the_follower_limit_is_inclusive(self):
+        self.assertTrue(seed_card_verdict({"private": False, "posts": 120, "followers": 100_000})[0])
+        self.assertFalse(seed_card_verdict({"private": False, "posts": 120, "followers": 100_001})[0])
+
+
+def row(handle, followers, **kw):
+    return handle, {"private": False, "posts": 100, "followers": followers, **kw}
+
+
+class ReadSimilarList(unittest.TestCase):
+    def test_a_clean_list_gives_candidates(self):
+        rows = [row(f"s{i}", 2000) for i in range(20)]
+        self.assertEqual(seeds.read_similar_list(rows, set(), 3), (["s0", "s1", "s2"], 0, 15))
+
+    def test_two_big_rows_in_the_sample_are_allowed(self):
+        rows = [row("big1", 5_800_000), row("big2", 4_800_000)] + [row(f"s{i}", 2000) for i in range(20)]
+        found, big, sampled = seeds.read_similar_list(rows, set(), 2)
+        self.assertEqual((found, big, sampled), (["s0", "s1"], 2, 15))
+
+    def test_three_big_rows_make_the_list_junk_and_stop_the_read(self):
+        read = []
+
+        def rows():
+            for r in [row("s0", 2000), row("a24", 4_800_000), row("appletv", 5_800_000),
+                      row("nflonfox", 2_600_000), row("s1", 2000)]:
+                read.append(r[0])
+                yield r
+        self.assertEqual(seeds.read_similar_list(rows(), set(), 5), ([], 3, 4))
+        self.assertNotIn("s1", read)
+
+    def test_the_list_is_sampled_even_when_enough_candidates_come_first(self):
+        rows = [row(f"s{i}", 2000) for i in range(8)] + [row(f"big{i}", 900_000) for i in range(3)]
+        self.assertEqual(seeds.read_similar_list(rows, set(), 2)[:2], ([], 3))
+
+    def test_big_rows_after_the_sample_do_not_count(self):
+        rows = [row(f"s{i}", 2000) for i in range(15)] + [row(f"big{i}", 900_000) for i in range(5)]
+        found, big, sampled = seeds.read_similar_list(rows, set(), 20)
+        self.assertEqual((len(found), big, sampled), (15, 0, 15))
+
+    def test_existing_seeds_count_in_the_sample_but_are_not_candidates(self):
+        rows = [row("known", 2000), row("fresh", 2000)]
+        self.assertEqual(seeds.read_similar_list(rows, {"known"}, 5), (["fresh"], 0, 2))
+
+    def test_rows_without_a_card_are_not_sampled(self):
+        rows = [("nocard", None), row("fresh", 2000)]
+        self.assertEqual(seeds.read_similar_list(rows, set(), 5), (["fresh"], 0, 1))
+
+
+class ListRows(unittest.TestCase):
+    def rows(self, pages):
+        """pages: the handles that are in the dialog before the first scroll, after it, ..."""
+        import sys
+        from unittest.mock import MagicMock, patch
+        state = {"page": 0}
+
+        def scroll(*_a):
+            state["page"] += 1
+            return state["page"] < len(pages)
+        driver = MagicMock()
+        driver.execute_script.side_effect = scroll
+
+        def find(_driver, max_candidates, root):
+            return [(h, None, None) for h in pages[min(state["page"], len(pages) - 1)]]
+        card_module = MagicMock()
+        card_module._hover_and_read.side_effect = lambda _d, handle, _a: ({"handle": handle}, 1)
+        with patch.dict(sys.modules, {"burnBot_followFilter": card_module, "burnBot_followEngagers": MagicMock()}), \
+             patch.object(seeds, "hsleep", lambda *_a: None):
+            return [h for h, _card in seeds._list_rows(driver, MagicMock(), find)]
+
+    def test_scrolls_for_more_rows_and_reads_each_row_once(self):
+        self.assertEqual(self.rows([["a", "b"], ["a", "b", "c"], ["c", "d"]]), ["a", "b", "c", "d"])
+
+    def test_ends_when_the_dialog_cannot_scroll(self):
+        self.assertEqual(self.rows([["a"]]), ["a"])
+
+    def test_stops_at_the_row_cap(self):
+        self.assertEqual(len(self.rows([[f"h{i}" for i in range(60)]])), seeds._LIST_MAX_ROWS)
+
+
+class DiscoverFrom(unittest.TestCase):
+    def run_discovery(self, reads, check_lists, want=5):
+        """reads: handle -> what _read_profile_list returns (or raises) for that profile."""
+        from unittest.mock import patch
+        opened, lines = [], []
+
+        def fake(driver, handle, *_a):
+            opened.append(handle)
+            result = reads[handle]
+            if isinstance(result, Exception):
+                raise result
+            return result
+        with patch.object(seeds, "_read_profile_list", fake), patch.object(seeds, "debug_line", lines.append):
+            found = seeds._discover_from(None, "parent", set(), want, None, None, "me", "s", "l-", lines.append,
+                                         check_lists=check_lists)
+        return found, opened, lines
+
+    def test_a_junk_parent_gives_no_seeds_and_says_why(self):
+        found, opened, lines = self.run_discovery({"parent": ([], 3, 9)}, check_lists=True)
+        self.assertEqual(found, [])
+        self.assertEqual(opened, ["parent"])
+        self.assertTrue(any("3 of 9 accounts over 100K" in line for line in lines))
+
+    def test_a_parent_that_did_not_open_returns_none(self):
+        self.assertIsNone(self.run_discovery({"parent": None}, check_lists=False)[0])
+
+    def test_without_list_checks_no_candidate_profile_is_opened(self):
+        found, opened, _ = self.run_discovery({"parent": (["a", "b"], 0, 15)}, check_lists=False)
+        self.assertEqual(found, ["a", "b"])
+        self.assertEqual(opened, ["parent"])
+
+    def test_similar_keeps_only_candidates_with_a_usable_list_of_their_own(self):
+        found, opened, _ = self.run_discovery({
+            "parent": (["junk", "good", "closed", "empty", "broken", "good2"], 0, 15),
+            "junk": ([], 3, 5), "good": ([], 1, 15), "closed": None, "empty": ([], 0, 0),
+            "broken": RuntimeError("stale"), "good2": ([], 2, 15),
+        }, check_lists=True)
+        self.assertEqual(found, ["good", "good2"])
+
+    def test_similar_stops_opening_profiles_when_it_has_enough(self):
+        found, opened, _ = self.run_discovery({
+            "parent": (["a", "b", "c"], 0, 15), "a": ([], 0, 15), "b": ([], 0, 15),
+        }, check_lists=True, want=2)
+        self.assertEqual(found, ["a", "b"])
+        self.assertEqual(opened, ["parent", "a", "b"])
 
 
 class LoadSeedPool(unittest.TestCase):

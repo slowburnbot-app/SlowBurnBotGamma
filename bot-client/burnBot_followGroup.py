@@ -368,7 +368,7 @@ def do_follow_group(driver, account, target_count, apiClient, account_id, group_
             note=lambda m: _p(client_log_line(account, _scope, f"{_lbl}{m}")),
         )
         if group_mode == "pool":
-            maybe_discover_seeds(driver, apiClient, account_id, account, seed_pool, all_seeds, group_handles, _scope, _lbl, _p)
+            maybe_discover_seeds(driver, apiClient, account_id, account, seed_pool, all_seeds, group_handles, _scope, _lbl, _p, action=action_type)
         if not seed_pool:
             _p(client_log_line(account, _scope, f"{_lbl}ERROR: No target accounts provided"))
             return 0, "No target accounts provided", ""

@@ -40,6 +40,12 @@ COOLDOWN_DAYS = 30         # an exhausted or soft-failed seed rests this long, t
 STRIKES_TO_RETIRE = 2      # soft failures (no posts, ...) in a row before a seed rests
 CIRCUIT_BREAKER = 3        # seeds in a row that fail with no success in the run = a session problem, not a seed problem
 SEED_MIN_POSTS = 3         # discovery: a candidate seed needs at least this many posts
+SEED_MAX_FOLLOWERS = 100_000  # discovery: a bigger account is no seed, and counts as a "big" row in a list
+LIST_SAMPLE_ROWS = 15      # discovery: rows of a Similar list that are read to judge the list
+LIST_MAX_BIG_ROWS = 2      # discovery: more big rows than this in the sample = a junk list
+_LIST_MAX_ROWS = 40        # discovery: hover at most this many rows of one list
+_LIST_MAX_STALLS = 3       # discovery: dialog scrolls with no new rows before the list counts as read
+DISCOVERY_MAX_PROBES = 8   # discovery for "similar": candidates per parent whose own list may be opened
 
 
 def parse_group(group_csv):
@@ -307,69 +313,144 @@ class SeedBook:
 
 def seed_card_verdict(card):
     """(ok, why) for a discovery candidate's hover card. A seed must be a public
-    account with a post grid: 5 of 10 discovered seeds on 2026-11-20 were private
-    and never produced a post. A missing card passes (the card is a lever, not a gate)."""
+    account with a post grid (5 of 10 discovered seeds on 2026-11-20 were private
+    and never produced a post) and a readable follower count of at most
+    SEED_MAX_FOLLOWERS (on 2026-12-11 discovery adopted a24, appletv, nflonfox and
+    marvelstudios, 2.6M to 39M followers)."""
     if not card:
-        return True, "no-card"
+        return False, "no-card"
     if card.get("private"):
         return False, "private"
     posts = card.get("posts")
     if posts is not None and posts < SEED_MIN_POSTS:
         return False, f"{posts} posts"
+    followers = card.get("followers")
+    if followers is None:
+        return False, "no follower count"
+    if followers > SEED_MAX_FOLLOWERS:
+        return False, f"{followers} followers"
     return True, ""
 
 
-def _discover_from(driver, parent_handle, existing, want, fg, find_candidates, account, scope, lbl, _p):
+def _list_rows(driver, fg, find_candidates):
+    """Yield (handle, hover card or None) for the rows of the open "Suggested for you"
+    dialog, scrolling for more, up to _LIST_MAX_ROWS."""
+    from burnBot_followFilter import _hover_and_read        # lazy: keeps this module light to import
+    from burnBot_followEngagers import _SCROLL_DIALOG_JS    # lazy: followEngagers imports this module
+    seen = set()
+    stalls = 0
+    while True:
+        root = fg._dialog_root(driver)
+        if root is None:
+            return
+        fresh = [c for c in find_candidates(driver, max_candidates=60, root=root) if c[0].lower() not in seen]
+        if not fresh:
+            stalls += 1
+            if stalls >= _LIST_MAX_STALLS or not driver.execute_script(_SCROLL_DIALOG_JS, 700):
+                return
+            hsleep(2, 3)
+            continue
+        stalls = 0
+        for handle, _btn, anchor in fresh:
+            seen.add(handle.lower())
+            card, _tries = _hover_and_read(driver, handle, anchor)
+            yield handle.lower(), card
+            if len(seen) >= _LIST_MAX_ROWS:
+                return
+
+
+def read_similar_list(rows, existing, want):
+    """Judge one Similar list and collect seed candidates from it.
+
+    Returns (candidates, big, sampled). The first LIST_SAMPLE_ROWS rows with a readable
+    follower count are the sample; `big` counts the sample rows over SEED_MAX_FOLLOWERS.
+    More than LIST_MAX_BIG_ROWS big rows = a junk list: Instagram padded it with popular
+    accounts, so the read stops and there are no candidates. The list is the signal, not
+    the owner: bluebirddistilling is a small distillery and a third of its list is over
+    100K. want=0 only judges the list. Rows of existing seeds count in the sample but
+    are never candidates."""
+    found = []
+    big = sampled = 0
+    for handle, card in rows:
+        followers = card.get("followers") if card else None
+        if followers is not None and sampled < LIST_SAMPLE_ROWS:
+            sampled += 1
+            if followers > SEED_MAX_FOLLOWERS:
+                big += 1
+                if big > LIST_MAX_BIG_ROWS:
+                    return [], big, sampled
+        if len(found) < want and handle not in existing and seed_card_verdict(card)[0]:
+            found.append(handle)
+        if sampled >= LIST_SAMPLE_ROWS and len(found) >= want:
+            break
+    return found, big, sampled
+
+
+def _read_profile_list(driver, handle, want, existing, fg, find_candidates, account, scope, lbl, _p):
+    """Open the Similar list of `handle` and read it. Returns (candidates, big, sampled),
+    or None when the profile is missing or the list did not open."""
+    driver.get(f"https://www.instagram.com/{handle}/")
+    WebDriverWait(driver, 10).until(lambda d: d.execute_script("return document.readyState") == "complete")
+    hsleep(3, 5)
+    if driver.find_elements(By.XPATH, "//*[contains(text(), \"Sorry, this page isn't available.\")]"):
+        _p(client_log_line(account, scope, f"{lbl}Warning: seed [{handle}] not found - skipping discovery"))
+        return None
+    fg._p = _p
+    opened, _warn = fg._open_similar_panel(driver, account, handle, scope, lbl)
+    if not opened:
+        return None
+    opened, _warn = fg._open_similar_list(driver, account, handle, scope, lbl)
+    if not opened:
+        return None
+    return read_similar_list(_list_rows(driver, fg, find_candidates), existing, want)
+
+
+def _discover_from(driver, parent_handle, existing, want, fg, find_candidates, account, scope, lbl, _p,
+                   check_lists=False):
     """Read up to `want` new, vetted handles from one parent's "Suggested for you"
     dialog (the carousel's "See all" list: the hover cards render there, the
-    carousel itself shows none). Each candidate is hovered and kept only when its
-    card shows a public account with a post grid (seed_card_verdict).
+    carousel itself shows none). A parent with a junk list gives nothing. Each
+    candidate passes seed_card_verdict. check_lists=True (the "similar" action, which
+    follows from the seed's own Similar list) also opens each candidate's list and
+    keeps the candidate only when that list is not junk.
     Returns the list (possibly empty) when the list opened, None when the
     profile is missing, has no Similar panel, or the read raised — the caller
     moves on to the next parent in both cases."""
-    from burnBot_followFilter import _hover_and_read   # lazy: keeps this module light to import
-    found = []
     try:
-        driver.get(f"https://www.instagram.com/{parent_handle}/")
-        WebDriverWait(driver, 10).until(lambda d: d.execute_script("return document.readyState") == "complete")
-        hsleep(3, 5)
-        if driver.find_elements(By.XPATH, "//*[contains(text(), \"Sorry, this page isn't available.\")]"):
-            _p(client_log_line(account, scope, f"{lbl}Warning: seed [{parent_handle}] not found - skipping discovery"))
-            return None
-        fg._p = _p
-        opened, _warn = fg._open_similar_panel(driver, account, parent_handle, scope, lbl)
-        if not opened:
-            return None
-        opened, _warn = fg._open_similar_list(driver, account, parent_handle, scope, lbl)
-        if not opened:
-            return None
-
-        seen = set()
-        rejected = 0
-        root = fg._dialog_root(driver)
-        for handle, _btn, anchor in find_candidates(driver, max_candidates=60, root=root):
-            h = handle.lower()
-            if h in seen or h in existing:
-                continue
-            seen.add(h)
-            card, _tries = _hover_and_read(driver, handle, anchor)
-            ok, why = seed_card_verdict(card)
-            if not ok:
-                rejected += 1
-                debug_line(client_log_line(account, scope, f"{lbl}discovery skips [{h}] - {why}"))
-                continue
-            found.append(h)
-            if len(found) >= want:
-                break
-        if rejected:
-            debug_line(client_log_line(account, scope, f"{lbl}discovery from [{parent_handle}]: {len(found)} kept, {rejected} rejected"))
+        read = _read_profile_list(driver, parent_handle, DISCOVERY_MAX_PROBES if check_lists else want,
+                                  existing, fg, find_candidates, account, scope, lbl, _p)
     except Exception as e:
         _p(client_log_line(account, scope, f"{lbl}Warning: seed discovery failed: {str(e).splitlines()[0][:80]}"))
         return None
+    if read is None:
+        return None
+    candidates, big, sampled = read
+    if big > LIST_MAX_BIG_ROWS:
+        _p(client_log_line(account, scope, f"{lbl}Similar list of [{parent_handle}] is mostly unusable ({big} of {sampled} accounts over {SEED_MAX_FOLLOWERS // 1000}K followers) - no seeds from it"))
+        return []
+    if not check_lists:
+        return candidates
+
+    found = []
+    for h in candidates:
+        if len(found) >= want:
+            break
+        try:
+            probe = _read_profile_list(driver, h, 0, existing, fg, find_candidates, account, scope, lbl, _p)
+        except Exception as e:
+            debug_line(client_log_line(account, scope, f"{lbl}discovery skips [{h}] - list check failed: {str(e).splitlines()[0][:80] if str(e) else type(e).__name__}"))
+            continue
+        if probe is None or probe[2] == 0:
+            debug_line(client_log_line(account, scope, f"{lbl}discovery skips [{h}] - no readable Similar list"))
+        elif probe[1] > LIST_MAX_BIG_ROWS:
+            debug_line(client_log_line(account, scope, f"{lbl}discovery skips [{h}] - its Similar list has {probe[1]} of {probe[2]} accounts over {SEED_MAX_FOLLOWERS // 1000}K followers"))
+        else:
+            found.append(h)
     return found
 
 
-def maybe_discover_seeds(driver, apiClient, account_id, account, pool, all_seeds, group_handles, scope, lbl, _p):
+def maybe_discover_seeds(driver, apiClient, account_id, account, pool, all_seeds, group_handles, scope, lbl, _p,
+                         action=None):
     """Pool mode only. When the active pool is under the floor, read a parent's
     Similar accounts carousel (no following) and add up to DISCOVERY_MAX_PER_PASS
     new handles as seeds. Parents are tried in weighted random order (active
@@ -407,7 +488,8 @@ def maybe_discover_seeds(driver, apiClient, account_id, account, pool, all_seeds
     parent_handle = None
     for parent_handle in parents:
         _p(client_log_line(account, scope, f"{lbl}seed pool low ({len(api_seeds)}/{POOL_FLOOR}) - discovering from [{parent_handle}]"))
-        found = _discover_from(driver, parent_handle, existing, want, fg, _find_home_follow_candidates, account, scope, lbl, _p)
+        found = _discover_from(driver, parent_handle, existing, want, fg, _find_home_follow_candidates, account, scope, lbl, _p,
+                               check_lists=(action == "similar"))
         if found:
             break   # an empty list is a dead end like a missing panel: try the next parent
     if not found:
