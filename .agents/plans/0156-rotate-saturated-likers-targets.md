@@ -16,24 +16,36 @@ Give `thistlefinchdistillery` and `timeforashifty` new targets for the action
 
 ## Context
 
-- Found on 2026-12-15 in a review of the run logs of the last 100 hours, from a session in
-  `~/services/slowburn`.
-- `thistlefinchdistillery`: the run logs warn "consider rotating target accounts" for
-  `taproomspringhouse` (82 % saturated, 45 of 55 entries already followed, 2026-12-15),
-  `single_prop`, and `kinseywhiskey`. The account has no rows in `follow_seeds`. It looks like it
-  uses the manual list, where the bot does not rest a saturated target (see item #87). The bot
-  only shows the warning.
-- `timeforashifty` uses the seed pool. On 2026-12-15 the bot rested `taproomspringhouse` for 30
-  days ("saturated 99% then 100%"). 7 manual seeds rest until 2027-01. Of the active manual seeds,
-  6 had a last saturation of 83 % or more: `drinkjimmyjuice` (89), `noble_lee` (90),
-  `riekerbottleworks` (98), `beerfridgelanc` (83), `kinseywhiskey` (94), and
-  `steadfast_screen_printing` (100).
-- The 2 accounts share some targets (`taproomspringhouse`, `kinseywhiskey`).
-- No uncommitted changes in this repo for this item.
+- Found on 2026-12-15 in a review of the run logs of the last 100 hours. `thistlefinchdistillery`
+  had saturation warnings for `taproomspringhouse` (82 %), `single_prop`, and `kinseywhiskey`.
+  `timeforashifty` had 6 active seeds with a last saturation of 83 % or more: `drinkjimmyjuice`,
+  `noble_lee`, `riekerbottleworks`, `beerfridgelanc`, `kinseywhiskey`, `steadfast_screen_printing`.
+- Done on 2026-12-15 (about 18:30 EST), in the production table `account_settings`. No deploy or
+  client restart is necessary:
+  - `thistlefinchdistillery`: in `account_group`, `dipco1978` replaced `taproomspringhouse`,
+    `ourtownbrewery` replaced `single_prop`, and `thebreadpedaler` replaced `kinseywhiskey`
+    (22 targets). `account_group_mode` changed from `manual` to `pool`.
+  - `timeforashifty`: `wackerbrewingco`, `stollandwolfetastingroom`, and `stollandwolfewhiskey`
+    added to `account_group` (24 targets). The mode was `pool` before.
+- Not checked yet: the bot makes the `follow_seeds` rows from the typed targets at the next run
+  of each account (from 2026-12-16). Nobody checked that the 6 new targets still post with
+  visible like counts.
+- Not done: the check after 1 week (step 4).
+- No uncommitted changes for this item.
 
 ## Decisions
 
-None.
+- 2026-12-15 (the user): the new targets come from our follow-back data. Follow-back when they
+  were measured: `dipco1978` 48 %, `ourtownbrewery` 43 %, `thebreadpedaler` 37 % (on
+  `theburleybar`); `wackerbrewingco` 57 %, `stollandwolfetastingroom` 56 %,
+  `stollandwolfewhiskey` 46 % (on `thistlefinchdistillery`). Some of the data is from 2025 and
+  from followers mining.
+- 2026-12-15 (the user): the 3 targets for `timeforashifty` are also targets of
+  `thistlefinchdistillery`. Some people can get a follow from both accounts. The alternatives
+  with no overlap were `libertypolespirits`, `lancasterdistilleries`, and `pourmansbrewingco`
+  (34 to 35 %).
+- 2026-12-15 (the user): `thistlefinchdistillery` moves to the seed pool, because the pool rests a
+  saturated seed for 30 days by itself.
 
 ## Dead ends
 
@@ -41,10 +53,10 @@ None.
 
 ## Plan
 
-1. [ ] On the website, add new targets to the likers list of `thistlefinchdistillery`, and replace `taproomspringhouse`, `single_prop`, and `kinseywhiskey`.
-2. [ ] On the website, add new manual seeds for `timeforashifty`.
-3. [ ] Find why `thistlefinchdistillery` has no rows in `follow_seeds`, and decide if it moves to the seed pool, which rests saturated seeds by itself.
-4. [ ] After 1 week, check the saturation warnings of both accounts in the run logs.
+1. [x] Replace `taproomspringhouse`, `single_prop`, and `kinseywhiskey` in the likers targets of `thistlefinchdistillery`. Done 2026-12-15.
+2. [x] Add new targets for `timeforashifty`. Done 2026-12-15.
+3. [x] Find why `thistlefinchdistillery` has no rows in `follow_seeds`, and decide if it moves to the seed pool. Done 2026-12-15: it was in `manual` mode; it is in `pool` mode now.
+4. [ ] After 1 week (2026-12-22), check both accounts in the run logs and in `follow_seeds`: the typed targets became seeds (22 rows for `thistlefinchdistillery`), discovery did not add unexpected seeds, each of the 6 new targets gave likers follows (no "no likes dialog" or "no likes link" on every post), and the saturation is lower. Replace a new target that gives nothing.
 
 ## Key files
 
