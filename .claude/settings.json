@@ -6,6 +6,6 @@
   "enabledPlugins": {
     "railway@claude-plugins-official": true,
     "github@claude-plugins-official": true,
-    "stripe@claude-plugins-official": true
+    "stripe@claude-plugins-official": false
   }
 }
