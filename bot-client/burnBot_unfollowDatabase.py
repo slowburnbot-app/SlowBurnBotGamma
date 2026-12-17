@@ -7,11 +7,18 @@ from burnBot_utils import process_exception
 from burnBot_client_log import client_log_line
 import burnBot_actionLimit as limit
 import burnBot_sessionGuard as guard
+from burnBot_run_log import capture_failure_context, report_failure
 from datetime import date, datetime, timedelta
 import random
 import time
 
 _p = _builtins.print  # set per-call by do_unfollow_database; safe because sessions run sequentially
+
+# Seconds to wait for the "following" and "followers" links of the profile page.
+# Instagram can show the profile header some seconds after readyState is
+# "complete". On 2026-12-16 (cardellinospirits) the followers link was not there
+# 2 to 4 s after the load, so that unfollow run did 0 unfollows.
+PROFILE_LINK_WAIT_S = 10
 
 
 def ensure_dialog_open(driver, dialog_type):
@@ -172,12 +179,25 @@ def do_unfollow_database(driver, account, target_count, apiClient, account_id, u
 
         # Click following link to open dialog
         try:
-            following_link = driver.find_element(By.PARTIAL_LINK_TEXT, "following")
+            following_link = WebDriverWait(driver, PROFILE_LINK_WAIT_S).until(
+                EC.presence_of_element_located((By.PARTIAL_LINK_TEXT, "following"))
+            )
             ActionChains(driver).move_to_element(following_link).click().perform()
             hsleep(2, 4)
         except Exception as e:
             _p(client_log_line(account, _log_scope, f"{_lbl}ERROR: Could not open following dialog"))
             guard.report_trouble("could not open the following dialog")
+            # Keep a copy of the profile page before the tab closes: the guard
+            # check after this slot reads only the home page.
+            try:
+                report_failure(
+                    account_id, "unfollow/following-dialog", "error",
+                    {"error": f"{type(e).__name__}: {str(e)[:300]}",
+                     "url": driver.current_url,
+                     "diag": capture_failure_context(driver)},
+                )
+            except Exception:
+                pass
             driver.close()
             driver.switch_to.window(main_window)
             return 0, f"Could not open following dialog: {e}", ""
@@ -193,11 +213,25 @@ def do_unfollow_database(driver, account, target_count, apiClient, account_id, u
 
         # Click followers link to open dialog
         try:
-            followers_link = driver.find_element(By.PARTIAL_LINK_TEXT, "followers")
+            followers_link = WebDriverWait(driver, PROFILE_LINK_WAIT_S).until(
+                EC.presence_of_element_located((By.PARTIAL_LINK_TEXT, "followers"))
+            )
             ActionChains(driver).move_to_element(followers_link).click().perform()
             hsleep(2, 4)
         except Exception as e:
             _p(client_log_line(account, _log_scope, f"{_lbl}ERROR: Could not open followers dialog"))
+            guard.report_trouble("could not open the followers dialog")
+            # Keep a copy of the profile page before the tab closes: the guard
+            # check after this slot reads only the home page.
+            try:
+                report_failure(
+                    account_id, "unfollow/followers-dialog", "error",
+                    {"error": f"{type(e).__name__}: {str(e)[:300]}",
+                     "url": driver.current_url,
+                     "diag": capture_failure_context(driver)},
+                )
+            except Exception:
+                pass
             driver.close()
             driver.switch_to.window(following_window)
             driver.close()
