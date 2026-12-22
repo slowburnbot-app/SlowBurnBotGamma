@@ -15,6 +15,7 @@ The bot client (v1.165 and later) writes no local debug files. It uploads diagno
 railway run --service SlowBurnBotGamma -- python3 scripts/fetch_run_logs.py [--kind run_log|failure|all] [--hours N] [--account NAME] [--summary] [--limit N]
 ```
 
+- On nest (since 2026-12-22): the Railway CLI is the npm package `@railway/cli` in the mise Node (logged in). `fetch_run_logs.py` and `prod_query.py` need `psycopg2`, which the system Python does not have. Make `.venv` (`uv venv .venv && uv pip install --python .venv/bin/python psycopg2-binary`; uv gives it its own `.gitignore`) and start the command with `PATH="$PWD/.venv/bin:$PATH"`. The command line itself stays the same. The fetch gives 20 records by default: use `--limit 100` for a week.
 - This exact line is in the allowlist of `.claude/settings.local.json`. Other forms of `railway run` and `railway variables` hit the permission classifier (production secrets).
 - Use `--summary` first, then the full fetch. Write the full output to a scratch file: two transcripts are about 50 KB.
 - Read-only SQL: `railway run --service SlowBurnBotGamma -- python3 scripts/prod_query.py "SELECT ..."`. A scratch script with psycopg2 and `conn.set_session(readonly=True)` also ran through `railway run` without a block. Useful tables: `account_settings`, `user_configs`, `follow_targets.follow_back` by source, `follow_seeds`. Never select contact fields or `ig_password_enc`.
