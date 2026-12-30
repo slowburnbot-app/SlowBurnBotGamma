@@ -196,6 +196,35 @@ class DiscoveredSeedWeight(unittest.TestCase):
         self.assertAlmostEqual(seeds.seed_weight(pool[1]), 0.2)
 
 
+class DiscoveryParents(unittest.TestCase):
+    def test_only_typed_seeds_are_parents(self):
+        pool = [seed(id="1", handle="typed", origin="manual"),
+                seed(id="2", handle="child", origin="similar:typed"),
+                seed(id="3", handle="grandchild", origin="similar:child")]
+        for _ in range(20):
+            self.assertEqual(seeds.discovery_parents(pool, []), ["typed"])
+
+    def test_a_typed_seed_that_rests_is_still_a_parent(self):
+        pool = [seed(id="1", handle="resting", origin="manual", active=False),
+                seed(id="2", handle="child", origin="similar:resting", active=True)]
+        self.assertEqual(seeds.discovery_parents(pool, []), ["resting"])
+
+    def test_a_removed_seed_is_no_parent(self):
+        pool = [seed(id="1", handle="gone", origin="manual", active=False, removed_at="2026-12-15T00:00:00Z")]
+        self.assertEqual(seeds.discovery_parents(pool, []), [])
+
+    def test_account_group_handles_come_after_the_seeds_with_no_repeat(self):
+        pool = [seed(id="1", handle="typed", origin="manual")]
+        self.assertEqual(seeds.discovery_parents(pool, ["Typed", "other"]), ["typed", "other"])
+
+    def test_at_most_three_seed_parents(self):
+        pool = [seed(id=str(i), handle=f"t{i}", origin="manual") for i in range(6)]
+        self.assertEqual(len(seeds.discovery_parents(pool, [])), 3)
+
+    def test_only_discovered_seeds_and_a_blank_group_give_no_parent(self):
+        self.assertEqual(seeds.discovery_parents([seed(id="2", handle="child", origin="similar:x")], []), [])
+
+
 class SeedBookRules(unittest.TestCase):
     def test_failures_are_not_recorded_when_no_seed_worked(self):
         api = FakeApi()

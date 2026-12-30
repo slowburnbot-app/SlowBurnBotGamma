@@ -10,7 +10,7 @@
 #   - left out of a run (nothing is written) when the upper confidence bound of their
 #     follow-back rate in that action is under half of the rate of the REST of the pool,
 #     both counted over the same recent window (see load_seed_pool),
-#   - replenished from the best seed's "Similar accounts" carousel whenever the
+#   - replenished from the "Similar accounts" list of a typed seed whenever the
 #     active pool drops below the floor.
 # Follow-back numbers come from the backend (derived from follow_targets.source),
 # so the lag is unfollow_days — a seed's rate is known ~a month after first use.
@@ -449,13 +449,35 @@ def _discover_from(driver, parent_handle, existing, want, fg, find_candidates, a
     return found
 
 
+def is_typed_seed(seed):
+    """True for a seed that the user gave (origin "manual"), False for a discovered one
+    (origin "similar:<parent>")."""
+    return not str(seed.get("origin") or "manual").startswith("similar:")
+
+
+def discovery_parents(all_seeds, group_handles):
+    """The handles that discovery may read, in the order of the tries.
+
+    Only a typed seed is a parent (v1.233). A discovered seed is never a parent: in the review of
+    2026-12-30, about half of the seeds that came from a typed seed were off topic, and the
+    seeds of their seeds went further (a distillery gave a restaurant, which gave a township
+    parks department). So a discovered seed is at most 1 step from an account that the user gave.
+    A typed seed that rests is still a parent: its Similar list does not depend on its saturation.
+    A removed seed (tombstone) is not. Up to _DISCOVERY_MAX_PARENTS seeds in weighted random
+    order (some profiles have no Similar panel, so 1 parent is not sufficient), then up to 2
+    random handles of the typed account group (that is how an empty pool starts)."""
+    typed = [s for s in (all_seeds or []) if s.get("id") and is_typed_seed(s) and not s.get("removed_at")]
+    parents = [s["handle"] for s in order_seeds(typed)[:_DISCOVERY_MAX_PARENTS]]
+    fallback = random.sample(group_handles, min(2, len(group_handles)))
+    parents += [h for h in fallback if h.lower() not in {p.lower() for p in parents}]
+    return parents
+
+
 def maybe_discover_seeds(driver, apiClient, account_id, account, pool, all_seeds, group_handles, scope, lbl, _p,
                          action=None):
     """Pool mode only. When the active pool is under the floor, read a parent's
     Similar accounts carousel (no following) and add up to DISCOVERY_MAX_PER_PASS
-    new handles as seeds. Parents are tried in weighted random order (active
-    seeds, else retired ones, up to _DISCOVERY_MAX_PARENTS), else a random
-    account-group handle (that's how an empty pool bootstraps).
+    new handles as seeds. The parents are typed seeds only (see discovery_parents).
     Mutates `pool` (appends the new active seeds). Returns the handles added."""
     if any(not s.get("id") for s in pool):
         return []   # manual list / API fallback — nothing to grow
@@ -468,16 +490,9 @@ def maybe_discover_seeds(driver, apiClient, account_id, account, pool, all_seeds
     import burnBot_followGroup as fg
     from burnBot_followSuggested import _find_home_follow_candidates
 
-    # Candidate parents in weighted random order — a plain max() over a pool of new seeds
-    # (all tied at the same prior) returned the same first row every run, and one parent
-    # without a Similar accounts button stalled discovery indefinitely. Try a few.
-    parents = [s["handle"] for s in order_seeds(api_seeds or api_all)[:_DISCOVERY_MAX_PARENTS]]
-    # The typed account group is the last resort: when every seed-born parent is a dead
-    # end (no panel, nothing new) discovery falls back to it instead of stalling.
-    fallback = random.sample(group_handles, min(2, len(group_handles)))
-    parents += [h for h in fallback if h.lower() not in {p.lower() for p in parents}]
+    parents = discovery_parents(api_all, group_handles)
     if not parents:
-        _p(client_log_line(account, scope, f"{lbl}Warning: seed pool is empty and account group is blank - nothing to discover from"))
+        _p(client_log_line(account, scope, f"{lbl}Warning: no typed seed and the account group is blank - nothing to discover from"))
         return []
     existing = {s["handle"].lower() for s in api_all} | {h.lower() for h in group_handles} | {account.lower()}
     want = min(DISCOVERY_MAX_PER_PASS, POOL_CEILING - len(api_seeds))
