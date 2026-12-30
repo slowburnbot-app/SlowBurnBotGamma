@@ -140,7 +140,7 @@ None.
 8. [x] Get the decision of the user. Done 2026-12-30: "proceed with your recommendations".
 9. [x] Code: only a typed seed is a parent of discovery (`discovery_parents` in `bot-client/burnBot_seeds.py`, bot v1.233, 6 new tests in `tests/test_seed_logic.py`, `docs/bot-client-design.md`). Not committed and not released on 2026-12-30.
 10. [ ] Release bot v1.233 after the user says "deploy" (commit, `./scripts/gpush.sh`, `./scripts/release-bot-client.sh`).
-11. [ ] Settings of `marketalleygin`: move follows from `account list [likers]` to `suggested users`. Proposal: likers 1 + 2 (now 3 + 3), suggested 7 + 6 (now 5 + 5). The user must agree to the numbers first.
+11. [x] Settings of `marketalleygin`: the user set `suggested users` to 7 + 6 and `account list [likers]` to 1 + 2 on 2026-12-30 (checked in `account_settings`). The user also set `triagespirits` back to `pool` mode.
 12. [ ] After 2 weeks of v1.233, check the discovery lines in the run logs: the parents are typed seeds, and "found no new seeds" does not repeat each session.
 
 ## Key files
