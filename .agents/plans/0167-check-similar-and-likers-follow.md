@@ -4,9 +4,9 @@ title: Check similar and likers follow results
 task: 0167-check-similar-and-likers-follow
 repo: ~/projects/SlowBurnBot
 branch: main
-status: open
+status: done
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-30
 ---
 
 ## Goal
@@ -90,9 +90,9 @@ None.
 
 1. [x] Fetch the run logs of 2026-12-16 to 2026-12-22 (`docs/run-log-review.md`). Done 2026-12-22: the fetch gave 20 records only (to about 12-17). Use `--limit 100` next time.
 2. [x] Seed discovery (#155) checked 2026-12-22: it works. It skips lists with 3 accounts over 100K, and added 9 small seeds for `triagespirits` (some off topic: `caribbeanfishmarketvi`, `tasteofpuebla`, `umparksnrec`). `follow[similar]` follows again (564 follows since 12-04).
-3. [ ] Similar follow-back (#87), second look: on 2026-12-22 `triagespirits` had 8 of 56 known results (14 %, old 0 to 7 %); `theburleybar` had 0 unfollows. The seeds added on 12-16 and later have 0 known results. Check again on 2026-12-29 and split by seed.
-4. [ ] Likers targets (#156), second look: `thistlefinchdistillery` has 22 seed rows; `dipco1978` (17 % saturation) and `stollandwolfetastingroom` gave 24 follows each. `ourtownbrewery`, `thebreadpedaler`, `wackerbrewingco`, and `stollandwolfewhiskey` gave none yet, and none of the 3 new `timeforashifty` targets ran by 12-17. Check `follow_targets` and the logs again on 2026-12-29. Replace a target that gives nothing.
-5. [ ] Tell the user the results of steps 3 and 4.
+3. [x] Done 2026-12-30 (results in `.agents/plans/0201-full-review-dynamic-seed-pool.md`): `theburleybar` 26 of 119 (22 %), `triagespirits` 36 of 202 (18 %); by seed in item #201. Before: Similar follow-back (#87), second look: on 2026-12-22 `triagespirits` had 8 of 56 known results (14 %, old 0 to 7 %); `theburleybar` had 0 unfollows. The seeds added on 12-16 and later have 0 known results. Check again on 2026-12-29 and split by seed.
+4. [x] Done 2026-12-30: `dipco1978` and `stollandwolfetastingroom` work; the pool did not select the other 4 new targets yet; no target replaced. Before: Likers targets (#156), second look: `thistlefinchdistillery` has 22 seed rows; `dipco1978` (17 % saturation) and `stollandwolfetastingroom` gave 24 follows each. `ourtownbrewery`, `thebreadpedaler`, `wackerbrewingco`, and `stollandwolfewhiskey` gave none yet, and none of the 3 new `timeforashifty` targets ran by 12-17. Check `follow_targets` and the logs again on 2026-12-29. Replace a target that gives nothing.
+5. [x] Tell the user the results of steps 3 and 4. Done 2026-12-30, with the review of item #201.
 
 ## Key files
 
