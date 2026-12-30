@@ -58,12 +58,64 @@ Similar follows by seed, and the new likers targets.
   `marketalleygin` 16 / 18 / 25, `thistlefinchdistillery` 22 / 0 / 0, `timeforashifty`
   18 / 16 / 10, `theburleybar` 12 / 5 / 0.
 
+### Results of the review (2026-12-30, read-only SQL on production and the run logs)
+
+- Supply: each `Follow[...]-Completed` line in the run logs from 2026-08-24 to 2026-12-30 reached its
+  target, for all accounts and all seed actions (`likers-accounts`, `similar`). The rest of 30 days
+  and the discovery keep the supply.
+- Selection: the number of follows that a seed gets has no relation to its follow-back
+  (correlation 0.04 for `marketalleygin`, -0.02 for `timeforashifty`, seeds with 20 or more results).
+- Rate rule (v1.225): it left out 1 seed in all logs (`starfurniturewv`, 0 of 37, 11 runs in
+  2026-12). In a pool with a rate of 10 %, a seed must have about 0 of 55 to sit out. The old rule
+  (before v1.222) retired 17 discovered seeds of `marketalleygin` for good.
+- Spread between the seeds of 1 account: real, but small. The better half of the seeds, selected
+  after the fact, gives 14.4 % against 10.5 % (`marketalleygin`) and 24.9 % against 18.9 %
+  (`timeforashifty`).
+- Source type has the large effect: `suggested[accounts]` gives 61 % to 84 % each month. When its
+  volume went up in 2026-11-23 (`marketalleygin` from about 3.5 to 8 follows for each session), its
+  rate stayed (77 % to 72 %).
+- Follow-back by generation (0 = typed seed): `marketalleygin` likers 13.0 %, 8.6 %, 8.1 %, 13.6 %,
+  15.3 % (generation 0 to 4; generation 0 has 54 results only). `triagespirits` similar 23.0 %
+  (generation 0), 8.3 % (generation 1, 5 of 60), no result yet for generation 2 and 3.
+  `timeforashifty` likers 20.3 % typed, 23.4 % discovered (77 results).
+- Discovery quality of `triagespirits`: about half of generation 1 is off topic
+  (`starfurniturewv`, `manna_yorkbakery`, `moheganpacasino`, `caribbeanfishmarketvi`, and the 5
+  junk seeds of 2026-12-11). Generation 3 has `umparksnrec` (a township parks department).
+  All 25 discovered seeds of `marketalleygin` are Philadelphia food accounts, none is a gin account.
+- Before and after pool mode: `timeforashifty` likers 20.4 % before (1290 results), 19.5 % typed and
+  23.4 % discovered in the pool. `theburleybar` similar 19.8 % before, 27.3 % in the pool (33
+  results). `triagespirits` similar 20.5 % before, 26.9 % typed and 7.5 % discovered in the pool.
+  `thistlefinchdistillery` has no result in the pool yet (81 follows from 2026-12-16).
+- The time from follow to result (median): 7 days (`cardellinospirits`, `shotandbottle`,
+  `triagespirits`), 13 to 14 days (`marketalleygin`, `thistlefinchdistillery`, `timeforashifty`),
+  29 days (`theburleybar`). The "about 1 month" in the docs is correct only for `theburleybar`.
+- `triagespirits` has `account_group_mode` = `manual` and 19 typed accounts since 2026-12-30
+  (`account_settings.updated_at`). The "Facts from 2026-12-30" above say `pool`. In `manual` mode
+  no seed rests and the 33 seed rows are not in use.
+- `cardellinospirits` (pool since 2026-12-30) has no seed rows yet.
+
+### Results of the checks of item #167
+
+- Similar follow-back (#87): the "old 0 to 7 %" is not in the data. Before 2026-11-20:
+  `theburleybar` 13 of 73 (18 %), `triagespirits` 11 of 57 (19 %). From 2026-11-20 to 2026-12-15:
+  `theburleybar` 13 of 46 (28 %), `triagespirits` 21 of 125 (17 %). From 2026-12-16:
+  `triagespirits` 4 of 20. The filter gave no clear change. `theburleybar` made its last Similar
+  follow on 2026-12-05.
+- Similar by seed (`triagespirits`): `noble_lee` 13 of 15, `usbgphilly` 8 of 25, `single_prop` 2 of
+  38, `kinseywhiskey` 0 of 18, `starfurniturewv` 0 of 37, `penndistilling` 0 of 7.
+- Likers targets (#156): `dipco1978` works (8 follows on 2026-12-17; 2 posts with no likes dialog).
+  `stollandwolfetastingroom` works for both accounts. The pool did not select `ourtownbrewery` and
+  `thebreadpedaler` (`thistlefinchdistillery`) or `wackerbrewingco` and `stollandwolfewhiskey`
+  (`timeforashifty`) from 2026-12-16 to 2026-12-30: a new seed has the weight of the pool average,
+  and each session uses 1 or 2 of 22 to 24 seeds. No target is known to give nothing.
+
 ### How to count follow-back
 
 - Count only rows with `follow_back IS NOT NULL` (the server calls them complete). The other rows
   are skipped candidates or follows with no result yet. A count of all rows gives a rate that is
   much too low (this error occurred on 2026-12-30).
-- The result is known only at unfollow time, so the data of a new seed comes about 1 month late.
+- The result is known only at unfollow time: 7 to 14 days after the follow for 6 accounts, 29 days for `theburleybar`.
+- The status `private` is a candidate that the filter skipped, not a follow.
 
 ## Decisions
 
@@ -77,14 +129,14 @@ None.
 
 ## Plan
 
-1. [ ] Read how the feature works now: `bot-client/burnBot_seeds.py`, `app/services/follow_seeds.py`, and the seed parts of `docs/bot-client-design.md`. Write a short description of the life cycle: import, selection, rest, rate rule, discovery, delete.
-2. [ ] Read the open steps of `.agents/plans/0167-check-similar-and-likers-follow.md`, and use its results if they are there.
-3. [ ] Measure the results for each account and action: follow-back by seed and by seed origin, the time from discovery to the first known result, the saturation, and the share of sessions that reach the follow target.
-4. [ ] Compare pool mode with the manual list and with `suggested[accounts]`. Compare each account before and after its change to pool mode, where the data permits it.
-5. [ ] Check the discovery quality: which discovered seeds are off topic, from which parent they came, and how many generations they are from a typed seed.
-6. [ ] Decide if the current system works, with the reasons and the limits of the data.
-7. [ ] If it does not work well, compare the options (tune the rules, a topic check, typed or proven seeds as the only parents, a shared seed list for all accounts, a different system) with cost and risk.
-8. [ ] Give the user the recommendation, and ask for a decision.
+1. [x] Read how the feature works now: `bot-client/burnBot_seeds.py`, `app/services/follow_seeds.py`, and the seed parts of `docs/bot-client-design.md`. Write a short description of the life cycle: import, selection, rest, rate rule, discovery, delete.
+2. [x] Read the open steps of `.agents/plans/0167-check-similar-and-likers-follow.md`, and use its results if they are there.
+3. [x] Measure the results for each account and action: follow-back by seed and by seed origin, the time from discovery to the first known result, the saturation, and the share of sessions that reach the follow target.
+4. [x] Compare pool mode with the manual list and with `suggested[accounts]`. Compare each account before and after its change to pool mode, where the data permits it.
+5. [x] Check the discovery quality: which discovered seeds are off topic, from which parent they came, and how many generations they are from a typed seed.
+6. [x] Decide if the current system works, with the reasons and the limits of the data.
+7. [x] If it does not work well, compare the options (tune the rules, a topic check, typed or proven seeds as the only parents, a shared seed list for all accounts, a different system) with cost and risk.
+8. [ ] Get the decision of the user. The recommendation of 2026-12-30: keep the pool for rest and supply, tune it (typed seeds as the only parents of discovery), move follows from the seed action to `suggested users` where the seed rate is low, and build no topic check and no "proven seeds first".
 
 ## Key files
 
