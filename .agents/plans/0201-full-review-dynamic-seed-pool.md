@@ -17,8 +17,8 @@ Do a full review of the "dynamic seed pool" feature (`account_group_mode` = `poo
 - Check the results of its use so far.
 - Decide if the current system works, or if we should make a new or better system.
 
-The result is a recommendation to the user: keep, tune, or replace. This item does not include the
-change to the code.
+The result is a recommendation to the user: keep, tune, or replace. From 2026-12-30 the item also
+includes the changes that the user approved (see Decisions).
 
 ## Context
 
@@ -120,6 +120,7 @@ Similar follows by seed, and the new likers targets.
 ## Decisions
 
 - The review gives a recommendation first. The user decides before any code change.
+- 2026-12-30, user: do the recommendation. Keep the pool for rest and supply. Only typed seeds are parents of discovery. Move follows to `suggested users` where the seed rate is low (`marketalleygin` first). No topic check and no "proven seeds first".
 - Earlier decisions that the review can question (from #155, 2026-12-15): no topic check for the
   discovered seeds, and no "proven seeds first" feature.
 
@@ -136,7 +137,11 @@ None.
 5. [x] Check the discovery quality: which discovered seeds are off topic, from which parent they came, and how many generations they are from a typed seed.
 6. [x] Decide if the current system works, with the reasons and the limits of the data.
 7. [x] If it does not work well, compare the options (tune the rules, a topic check, typed or proven seeds as the only parents, a shared seed list for all accounts, a different system) with cost and risk.
-8. [ ] Get the decision of the user. The recommendation of 2026-12-30: keep the pool for rest and supply, tune it (typed seeds as the only parents of discovery), move follows from the seed action to `suggested users` where the seed rate is low, and build no topic check and no "proven seeds first".
+8. [x] Get the decision of the user. Done 2026-12-30: "proceed with your recommendations".
+9. [x] Code: only a typed seed is a parent of discovery (`discovery_parents` in `bot-client/burnBot_seeds.py`, bot v1.233, 6 new tests in `tests/test_seed_logic.py`, `docs/bot-client-design.md`). Not committed and not released on 2026-12-30.
+10. [ ] Release bot v1.233 after the user says "deploy" (commit, `./scripts/gpush.sh`, `./scripts/release-bot-client.sh`).
+11. [ ] Settings of `marketalleygin`: move follows from `account list [likers]` to `suggested users`. Proposal: likers 1 + 2 (now 3 + 3), suggested 7 + 6 (now 5 + 5). The user must agree to the numbers first.
+12. [ ] After 2 weeks of v1.233, check the discovery lines in the run logs: the parents are typed seeds, and "found no new seeds" does not repeat each session.
 
 ## Key files
 
