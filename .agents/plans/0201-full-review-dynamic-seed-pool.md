@@ -22,9 +22,20 @@ includes the changes that the user approved (see Decisions).
 
 ## Context
 
-The user asked for this review on 2026-12-30, after a check of the run logs. Nothing is changed in
-the code. Item #167 (due 2026-12-29, open) checks a part of the same data: the follow-back of the
-Similar follows by seed, and the new likers targets.
+The user asked for this review on 2026-12-30, after a check of the run logs. The review also did
+the open checks of item #167, which is closed since 2026-12-30.
+
+### State at the end of 2026-12-30
+
+- Done: the review, the decision of the user, the code change (bot v1.233, commit `e136c67`), the
+  release, the server sync (`current_bot_version` = 1.233), and the settings of `marketalleygin`
+  and `triagespirits`.
+- All 4 clients on nest started again on 2026-12-30 and run v1.233 (the user asked for the restart).
+- The `.venv` on nest has the backend modules since 2026-12-30
+  (`uv pip install --python .venv/bin/python -r requirements.txt`): all 160 tests pass.
+- Not done: step 12 of the plan, the check of the discovery lines after 2 weeks of v1.233 (from
+  about 2027-01-13).
+- No uncommitted changes.
 
 ### Facts from 2026-12-30
 
