@@ -49,7 +49,7 @@ Known causes:
 
 One TUI process runs all accounts of a client. A verification challenge makes `burnBot_login.py` call `status_store.request_operator_input(...)`. That blocks the whole process on a bar `SMS code for @<account>:` until a person types the code or cancels. No other account starts. `docker logs` shows the same frozen `[login]` and `[notify]` lines on each redraw (only the spinner moves). No `run_log` upload happens for that session, so `fetch_run_logs.py` returns 0 rows for a run that is stuck. First seen 2026-09-14: one account stopped the whole container for 3 days.
 
-Diagnosis (read-only; the clients run on FinchServ, see `~/services/slowburn/CLAUDE.md`):
+Diagnosis (read-only; the clients run on nest since 2026-12-21, see `~/services/slowburn/CLAUDE.md`):
 
 ```
 docker logs --tail 400 slowburn-client01 | sed -r 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'

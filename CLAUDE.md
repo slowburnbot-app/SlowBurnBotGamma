@@ -27,7 +27,7 @@ Key conventions:
 - `scripts/crlfedit.py` edits CRLF files safely (exact text replace, keeps the line endings; `--check` shows the style). `scripts/prod_query.py` runs read-only SQL on production: `railway run --service SlowBurnBotGamma -- python3 scripts/prod_query.py "SELECT ..."`.
 - Never modify secrets, credentials, or deployment configs without explicit confirmation
 - `git push` and the client release start a live deploy and a build: wait for approval in the message that triggers them (approval does not carry over). The word "deploy" from the user approves the whole pipeline (commit, `./scripts/gpush.sh`, and `./scripts/release-bot-client.sh` when `bot-client/` changed). Run git, Railway, and GitHub commands yourself.
-- Never run `docker start` or `docker restart` on a bot client container: the TUI needs the user attached at launch. `docker stop` and `docker kill` are safe. The clients 01 to 04 run on FinchServ: the doc of record is `~/services/slowburn/CLAUDE.md`.
+- Never run `docker start` or `docker restart` on a bot client container: the TUI needs the user attached at launch. `docker stop` and `docker kill` are safe. The clients 01 to 04 run on nest (since 2026-12-21; before: FinchServ): the doc of record is `~/services/slowburn/CLAUDE.md`. It has the 1 exception: a restart in the Herdr pane of the TUI, when the user asks for it.
 - One dashboard action option maps to one `follow_targets.source` family and one log-label family. Never split one option into sub-sources.
 
 ## Docs (read the one that fits the task)
